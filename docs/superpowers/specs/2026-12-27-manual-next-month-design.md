@@ -67,11 +67,14 @@ belongs to the new month.
 
 ### UI (`src/views/dashboard.rs`, new `src/views/start_next_dialog.rs`)
 
-- Top bar, right-hand cluster beside **Settings**: a soft button labelled
-  **Start next month** (`month.start_next`). It is shown only when the
-  selected month is the open month and `can_start_next_month(data, today)`
-  is true. Tooltip: `month.start_next_tooltip` = "Close {current} and start
-  {next}".
+- Top bar, inside the centred month-navigation group immediately after the
+  next-month chevron: a soft button labelled **Start next month**
+  (`month.start_next`). It is shown only when the selected month is the open
+  month and `can_start_next_month(data, today)` is true. Tooltip:
+  `month.start_next_tooltip` = "Close {current} and start {next}".
+  (Originally drafted beside Settings; at the 980 px minimum width with long
+  translations that cluster would collide with the centred month label, while
+  the nav group has room on both sides.)
 - Clicking it opens a modal in the existing `modal_shell` style:
   - Title: `start_next.title` — "Start {month}?" (`{month}` = next month).
   - Body: `start_next.body` — "{current} will be closed and become read-only.
@@ -132,9 +135,9 @@ Six new keys, translated in all 12 languages with placeholders preserved:
 
 ## My calls (flag if you disagree)
 
-- Button text is "Start next month" (the dialog names the actual month), in
-  the top bar beside Settings, rather than a long month-specific label in the
-  centred month navigation.
+- Button text is "Start next month" (the dialog names the actual month),
+  placed right after the next-month chevron (see above), rather than a long
+  month-specific label or a right-hand cluster beside Settings.
 - Confirmation body explicitly says the current month will close immediately.
 - After confirming, the new month opens on the same screen, with an info
   banner; nothing else about the dashboard changes.
