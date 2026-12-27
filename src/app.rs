@@ -1,0 +1,314 @@
+//! Application shell: startup, recovery screen, month tick and save loop.
+
+use crate::lifecycle::{MonthChange, ensure_open_month, format_month_label};
+use crate::model::BudgetData;
+use crate::storage::{self, LoadNotice, LoadOutcome};
+use crate::theme::{PALETTE, apply_theme, display, install_fonts, medium, semibold, ui_font};
+use crate::views;
+use crate::widgets::{BannerKind, ButtonKind, Card, button};
+use chrono::{Local, NaiveDate};
+use eframe::egui::{
+    self, CentralPanel, FontId, Frame, Label, Layout, Margin, RichText, Ui, ViewportCommand, vec2,
+};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+const MONTH_CHECK_INTERVAL: Duration = Duration::from_secs(60);
+
+pub struct Banner {
+    pub kind: BannerKind,
+    pub text: String,
+}
+
+pub struct BudgetUi {
+    pub data: BudgetData,
+    pub selected_idx: usize,
+    pub storage_path: PathBuf,
+    pub needs_save: bool,
+    pub save_error: Option<String>,
+    pub banners: Vec<Banner>,
+    pub last_month_check: Instant,
+}
+
+impl BudgetUi {
+    pub fn mark_dirty(&mut self) {
+        self.needs_save = true;
+    }
+
+    pub fn open_idx(&self) -> usize {
+        self.data.months.len().saturating_sub(1)
+    }
+
+    pub fn selected_is_open(&self) -> bool {
+        self.data.is_open(self.selected_idx)
+    }
+
+    /// Roll the budget forward when the local calendar month has advanced.
+    /// Returns true when a new month was created.
+    pub fn check_month(&mut self, today: NaiveDate) -> bool {
+        match ensure_open_month(&mut self.data, today) {
+            MonthChange::RolledOver { new_key } => {
+                self.selected_idx = self.open_idx();
+                let label = format_month_label(&new_key);
+                self.banners.push(Banner {
+                    kind: BannerKind::Info,
+                    text: format!(
+                        "A new month has started. I've copied your income and recurring bills into {label}."
+                    ),
+                });
+                self.needs_save = true;
+                true
+            }
+            MonthChange::Initialized | MonthChange::None => false,
+        }
+    }
+}
+
+struct RecoveryScreen {
+    title: String,
+    message: String,
+    path: PathBuf,
+}
+
+enum Screen {
+    Budget(Box<BudgetUi>),
+    Recovery(RecoveryScreen),
+}
+
+pub struct BudgeterApp {
+    screen: Screen,
+}
+
+impl BudgeterApp {
+    pub fn new(cc: &eframe::CreationContext<'_>, path: PathBuf) -> Self {
+        install_fonts(&cc.egui_ctx);
+        apply_theme(&cc.egui_ctx);
+        let today = Local::now().date_naive();
+
+        let screen = match storage::load(&path) {
+            LoadOutcome::Fresh => {
+                let mut data = BudgetData::new_empty();
+                ensure_open_month(&mut data, today);
+                let selected_idx = data.months.len().saturating_sub(1);
+                Screen::Budget(Box::new(BudgetUi {
+                    data,
+                    selected_idx,
+                    storage_path: path,
+                    needs_save: true,
+                    save_error: None,
+                    banners: Vec::new(),
+                    last_month_check: Instant::now(),
+                }))
+            }
+            LoadOutcome::Loaded { data, notice } => {
+                let selected_idx = data.months.len().saturating_sub(1);
+                let mut state = BudgetUi {
+                    data,
+                    selected_idx,
+                    storage_path: path,
+                    needs_save: false,
+                    save_error: None,
+                    banners: Vec::new(),
+                    last_month_check: Instant::now(),
+                };
+                if notice == Some(LoadNotice::RecoveredFromBackup) {
+                    state.banners.push(Banner {
+                        kind: BannerKind::Amber,
+                        text: "Your latest save was missing or unreadable, so I restored the previous copy."
+                            .to_string(),
+                    });
+                }
+                state.check_month(today);
+                Screen::Budget(Box::new(state))
+            }
+            LoadOutcome::UnsupportedVersion {
+                found,
+                path: bad_path,
+            } => Screen::Recovery(RecoveryScreen {
+                title: "This budget was saved by a newer version of Budgeter.".to_string(),
+                message: format!(
+                    "Found version {found}; this app understands version 1. Nothing has been changed."
+                ),
+                path: bad_path,
+            }),
+            LoadOutcome::Unreadable {
+                message,
+                path: bad_path,
+            } => Screen::Recovery(RecoveryScreen {
+                title: "Budgeter couldn't open your budget".to_string(),
+                message,
+                path: bad_path,
+            }),
+        };
+
+        Self { screen }
+    }
+
+    fn recovery_ui(ui: &mut Ui, recovery: &RecoveryScreen) {
+        let height = ui.available_height();
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), height),
+            Layout::top_down(egui::Align::Center),
+            |ui| {
+                ui.add_space((height * 0.14).clamp(32.0, 120.0));
+                ui.allocate_ui_with_layout(
+                    vec2(640.0, 0.0),
+                    Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        Card::new().show(ui, |ui| {
+                            ui.label(
+                                RichText::new("BUDGETER")
+                                    .font(semibold(11.5))
+                                    .color(PALETTE.muted),
+                            );
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new(&recovery.title)
+                                    .font(display(34.0))
+                                    .color(PALETTE.ink),
+                            );
+                            ui.add_space(10.0);
+                            ui.add(
+                                Label::new(
+                                    RichText::new(&recovery.message)
+                                        .font(ui_font(14.5))
+                                        .color(PALETTE.ink),
+                                )
+                                .wrap(),
+                            );
+                            ui.add_space(18.0);
+                            ui.label(
+                                RichText::new("Your data file")
+                                    .font(medium(12.5))
+                                    .color(PALETTE.muted),
+                            );
+                            ui.add_space(4.0);
+                            Frame::new()
+                                .fill(PALETTE.well)
+                                .corner_radius(egui::CornerRadius::same(10))
+                                .inner_margin(Margin::symmetric(12, 10))
+                                .show(ui, |ui| {
+                                    let available = ui.available_width();
+                                    if available.is_finite() && available > 0.0 {
+                                        ui.set_min_width(available);
+                                    }
+                                    ui.add(
+                                        Label::new(
+                                            RichText::new(recovery.path.display().to_string())
+                                                .font(FontId::monospace(12.5))
+                                                .color(PALETTE.ink),
+                                        )
+                                        .wrap(),
+                                    );
+                                });
+                            ui.add_space(20.0);
+                            let mut open_folder = false;
+                            let mut quit = false;
+                            ui.horizontal(|ui| {
+                                if button(ui, "Open data folder", ButtonKind::Secondary, true)
+                                    .clicked()
+                                {
+                                    open_folder = true;
+                                }
+                                if button(ui, "Quit", ButtonKind::Primary, true).clicked() {
+                                    quit = true;
+                                }
+                            });
+                            if open_folder {
+                                open_folder_best_effort(&recovery.path);
+                            }
+                            if quit {
+                                ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+                            }
+                        });
+                    },
+                );
+            },
+        );
+    }
+}
+
+fn open_folder_best_effort(path: &Path) {
+    let folder = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("explorer.exe")
+            .arg(folder)
+            .spawn();
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = folder;
+    }
+}
+
+impl eframe::App for BudgeterApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        CentralPanel::default()
+            .frame(Frame::NONE.fill(PALETTE.canvas))
+            .show(ui, |ui| match &mut self.screen {
+                Screen::Recovery(recovery) => Self::recovery_ui(ui, recovery),
+                Screen::Budget(state) => {
+                    let today = Local::now().date_naive();
+                    if state.last_month_check.elapsed() >= MONTH_CHECK_INTERVAL {
+                        state.last_month_check = Instant::now();
+                        state.check_month(today);
+                    }
+
+                    views::dashboard::show(ui, state, today);
+
+                    if state.needs_save {
+                        match storage::save(&state.storage_path, &state.data) {
+                            Ok(()) => {
+                                state.needs_save = false;
+                                state.save_error = None;
+                            }
+                            Err(error) => {
+                                state.needs_save = false;
+                                state.save_error = Some(error.to_string());
+                            }
+                        }
+                    }
+                }
+            });
+    }
+
+    fn on_exit(&mut self) {
+        if let Screen::Budget(state) = &mut self.screen
+            && (state.needs_save || state.save_error.is_some())
+        {
+            let _ = storage::save(&state.storage_path, &state.data);
+        }
+    }
+}
+
+/// Resolve the budget file: `BUDGETER_DATA` override (dev/QA) or `%APPDATA%`.
+fn resolve_data_path() -> PathBuf {
+    std::env::var_os("BUDGETER_DATA")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(storage::data_file_path)
+}
+
+pub fn run() -> eframe::Result {
+    run_with_path(resolve_data_path())
+}
+
+pub fn run_with_path(path: PathBuf) -> eframe::Result {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1180.0, 820.0])
+            .with_min_inner_size([980.0, 700.0])
+            .with_title("Budgeter"),
+        centered: true,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Budgeter",
+        options,
+        Box::new(move |cc| Ok(Box::new(BudgeterApp::new(cc, path)))),
+    )
+}
