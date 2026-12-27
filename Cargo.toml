@@ -1,0 +1,28 @@
+[package]
+name = "budgeter"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+
+[lib]
+name = "budgeter"
+path = "src/lib.rs"
+
+[[bin]]
+name = "budgeter"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.38.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+chrono = { version = "0.4.46", features = ["serde", "clock"] }
+directories = "6.0.0"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
