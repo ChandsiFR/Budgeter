@@ -364,27 +364,36 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, enabled: bool, dark: 
     } else {
         Color32::from_rgba_unmultiplied(0x66, 0x70, 0x6A, 130)
     };
+    let base_fill = if dark && enabled {
+        Color32::from_rgba_unmultiplied(0xFF, 0xF8, 0xEC, 20)
+    } else {
+        Color32::TRANSPARENT
+    };
     let hover_fill = if dark {
-        Color32::from_rgba_unmultiplied(0xFF, 0xF8, 0xEC, 26)
+        Color32::from_rgba_unmultiplied(0xFF, 0xF8, 0xEC, 44)
     } else if enabled {
         PALETTE.well
     } else {
         Color32::TRANSPARENT
     };
     let press_fill = if dark {
-        Color32::from_rgba_unmultiplied(0xFF, 0xF8, 0xEC, 44)
+        Color32::from_rgba_unmultiplied(0xFF, 0xF8, 0xEC, 66)
     } else {
         Color32::from_rgb(0xE7, 0xDF, 0xD2)
     };
 
     let painter = ui.painter();
-    if enabled && (response.hovered() || response.has_focus()) {
+    if enabled {
         let fill = if response.is_pointer_button_down_on() {
             press_fill
-        } else {
+        } else if response.hovered() || response.has_focus() {
             hover_fill
+        } else {
+            base_fill
         };
-        painter.circle_filled(rect.center(), rect.width() / 2.0, fill);
+        if fill != Color32::TRANSPARENT {
+            painter.circle_filled(rect.center(), rect.width() / 2.0, fill);
+        }
     }
     let icon_color = if enabled && (response.hovered() || response.has_focus()) {
         base_color
@@ -520,7 +529,9 @@ pub fn text_field(ui: &mut Ui, id: Id, text: &mut String, hint: &str, dark: bool
                             .font(ui_font(15.0))
                             .text_color(look.text)
                             .hint_text(RichText::new(hint).font(ui_font(15.0)).color(look.hint))
-                            .desired_width(f32::INFINITY),
+                            .desired_width(f32::INFINITY)
+                            .min_size(vec2(content_width, FIELD_HEIGHT))
+                            .align(Align2::LEFT_CENTER),
                     )
                 },
             )
@@ -584,8 +595,11 @@ pub fn money_field(
     };
     let edit_width = (content_width - symbol_space).max(20.0);
 
-    let block =
-        ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(egui::Align::Min), |ui| {
+    let block_height = FIELD_HEIGHT + if draft.error.is_some() { 22.0 } else { 0.0 };
+    let block = ui.allocate_ui_with_layout(
+        vec2(width, block_height),
+        Layout::top_down(egui::Align::Min),
+        |ui| {
             let frame = Frame::new()
                 .fill(look.fill)
                 .corner_radius(CornerRadius::same(CONTROL_RADIUS))
@@ -605,7 +619,9 @@ pub fn money_field(
                                     .hint_text(
                                         RichText::new("0,00").font(ui_font(15.0)).color(look.hint),
                                     )
-                                    .desired_width(edit_width),
+                                    .desired_width(edit_width)
+                                    .min_size(vec2(edit_width, FIELD_HEIGHT))
+                                    .align(Align2::LEFT_CENTER),
                             );
                             if !symbol.is_empty() {
                                 ui.add(
@@ -670,7 +686,8 @@ pub fn money_field(
             }
             response = response.on_hover_cursor(CursorIcon::Text);
             response
-        });
+        },
+    );
 
     let response = block.inner;
     ui.memory_mut(|m| m.data.insert_temp(key, draft));
@@ -706,8 +723,11 @@ pub fn percent_field(ui: &mut Ui, id: Id, value: &mut u8, width: f32, dark: bool
     };
     let content_width = field_content_width(width);
 
-    let block =
-        ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(egui::Align::Min), |ui| {
+    let block_height = FIELD_HEIGHT + if draft.error.is_some() { 22.0 } else { 0.0 };
+    let block = ui.allocate_ui_with_layout(
+        vec2(width, block_height),
+        Layout::top_down(egui::Align::Min),
+        |ui| {
             let frame = Frame::new()
                 .fill(look.fill)
                 .corner_radius(CornerRadius::same(CONTROL_RADIUS))
@@ -724,7 +744,9 @@ pub fn percent_field(ui: &mut Ui, id: Id, value: &mut u8, width: f32, dark: bool
                                     .frame(Frame::NONE)
                                     .font(ui_font(15.0))
                                     .text_color(look.text)
-                                    .desired_width(f32::INFINITY),
+                                    .desired_width(f32::INFINITY)
+                                    .min_size(vec2(content_width, FIELD_HEIGHT))
+                                    .align(Align2::CENTER_CENTER),
                             )
                         },
                     )
@@ -759,7 +781,8 @@ pub fn percent_field(ui: &mut Ui, id: Id, value: &mut u8, width: f32, dark: bool
             }
             response = response.on_hover_cursor(CursorIcon::Text);
             response
-        });
+        },
+    );
 
     let response = block.inner;
     ui.memory_mut(|m| m.data.insert_temp(key, draft));

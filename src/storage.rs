@@ -310,9 +310,18 @@ mod tests {
 
     #[test]
     fn data_file_path_ends_with_budget_json() {
+        let path = data_file_path();
+        assert_eq!(path.file_name(), Some(OsStr::new("budget.json")));
         assert_eq!(
-            data_file_path().file_name(),
-            Some(OsStr::new("budget.json"))
+            path.parent().and_then(|parent| parent.file_name()),
+            Some(OsStr::new("data")),
+            "ProjectDirs::data_dir() adds a data subfolder on Windows"
+        );
+        assert_eq!(
+            path.parent()
+                .and_then(|parent| parent.parent())
+                .and_then(|root| root.file_name()),
+            Some(OsStr::new("Budgeter"))
         );
     }
 

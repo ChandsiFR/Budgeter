@@ -19,7 +19,7 @@ dist\Budgeter.exe
 
 ## Your data
 
-- Saved automatically after every change to `%APPDATA%\Budgeter\budget.json` (for example `C:\Users\<you>\AppData\Roaming\Budgeter\budget.json`).
+- Saved automatically after every change to `%APPDATA%\Budgeter\data\budget.json` (for example `C:\Users\<you>\AppData\Roaming\Budgeter\data\budget.json`).
 - `budget.json.bak` holds the previous good save. Saves are atomic (write temp file, flush, rename).
 - If the main file is missing or damaged and a valid backup exists, Budgeter restores the backup and tells you. If neither copy can be read, it shows a recovery screen with the file path and buttons to open the data folder or quit — it never overwrites unreadable files or silently starts empty. Files saved by a newer version are refused untouched.
 - No telemetry, no network calls, no auto-update.
@@ -78,7 +78,7 @@ Tests cover money/percent/date parsing and formatting, model validation and inva
 
 - `cargo run --example gallery` — the visual style guide (palette, fonts, widgets, modals).
 - `cargo run --example seed_demo -- <output-path>` — writes the standard demo month to a temp file. Add `--with-history` for a closed previous month plus the current month.
-- `BUDGETER_DATA=<path>` overrides where the app reads/writes for development and QA. Use a temp path (for example under `%LOCALAPPDATA%\Temp\opencode\...`); never point QA at the real `%APPDATA%\Budgeter\budget.json`.
+- `BUDGETER_DATA=<path>` overrides where the app reads/writes for development and QA. Use a temp path (for example under `%LOCALAPPDATA%\Temp\opencode\...`); never point QA at the real `%APPDATA%\Budgeter\data\budget.json`.
 
 Example:
 

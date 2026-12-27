@@ -74,7 +74,7 @@ The default guide is deliberately simpler than 50/30/20: **bills at or under 50%
 - **Dependencies kept small:** `eframe` (includes `egui`), `serde` (derive), `serde_json`, `chrono` (clock + serde), `directories` (data dir). Dev-only: `tempfile`. No async runtime, no HTTP client, no database.
 - **Money:** integer cents (`i64`) everywhere in the domain. Percentages, totals and savings round with half-up in integer maths using `i128` intermediates. Floats are never used for money.
 - **Fonts:** bundle OFL fonts in the binary via `include_bytes!`: **Instrument Serif Regular** (display headings and the hero number) and **Barlow Regular / Medium / SemiBold / Bold** (UI). License files are copied next to them. Sources are the Google Fonts repository (`ofl/instrumentserif`, `ofl/barlow`). No runtime font download.
-- **Persistence:** a single JSON file at `%APPDATA%\Budgeter\budget.json`; no database. See section 9.
+- **Persistence:** a single JSON file at `%APPDATA%\Budgeter\data\budget.json`; no database. See section 9.
 - **Tests:** pure domain/format/storage tests with `cargo test`; release build; manual visual pass with a real window.
 
 ### Approaches considered
@@ -209,7 +209,7 @@ struct Bill {
 struct Purchase { id: u64, label: String, amount_cents: Cents, added_on: NaiveDate }
 ```
 
-- File format is pretty-printed JSON with `version: 1`, stored under `%APPDATA%\Budgeter\budget.json`. Dates serialize as `YYYY-MM-DD`; month keys as `YYYY-MM`.
+- File format is pretty-printed JSON with `version: 1`, stored under `%APPDATA%\Budgeter\data\budget.json`. Dates serialize as `YYYY-MM-DD`; month keys as `YYYY-MM`.
 - The file is human-readable and backed up. Unknown newer `version` is refused with a clear message, not overwritten.
 - IDs are opaque `u64` from `next_id`; they are never reused after a rollover copy.
 
@@ -286,7 +286,7 @@ Budgeter/
 
 ## 9. Persistence and data safety
 
-- **Path:** `directories::ProjectDirs::from("", "", "Budgeter").data_dir()` + `budget.json`; on this machine `C:\Users\<you>\AppData\Roaming\Budgeter\budget.json`. Tests pass a temporary path instead.
+- **Path:** `directories::ProjectDirs::from("", "", "Budgeter").data_dir()` + `budget.json`. On Windows `data_dir()` includes the app's `data` subfolder, so the file lives at `C:\Users\<you>\AppData\Roaming\Budgeter\data\budget.json`. Tests pass a temporary path instead.
 - **Save (atomic with backup):**
   1. Serialise to pretty JSON (`serde_json::to_vec_pretty`), validate before writing.
   2. Create the directory if missing. If `budget.json` exists, copy it to `budget.json.bak` (replacing an older backup only after the copy succeeds).

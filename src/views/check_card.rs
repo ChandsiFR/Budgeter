@@ -324,20 +324,36 @@ pub fn show_purchases(
                 if index > 0 {
                     ui.add_space(6.0);
                 }
+                let amount_text = format_money(purchase.amount_cents, symbol);
+                let amount_width = ui
+                    .painter()
+                    .layout_no_wrap(amount_text.clone(), semibold(15.5), PALETTE.ink)
+                    .size()
+                    .x;
+                let remove_width = if is_open { 34.0 + 8.0 } else { 0.0 };
+                let label_width =
+                    (ui.available_width() - amount_width - remove_width - 14.0).max(80.0);
                 ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.label(
-                            RichText::new(&purchase.label)
-                                .font(semibold(14.5))
-                                .color(PALETTE.ink),
-                        );
-                        ui.label(
-                            RichText::new(format_date_fr(purchase.added_on))
-                                .font(ui_font(12.5))
-                                .color(PALETTE.muted),
-                        );
-                    });
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(label_width, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.spacing_mut().item_spacing.y = 1.0;
+                            let label = Label::new(
+                                RichText::new(&purchase.label)
+                                    .font(semibold(14.5))
+                                    .color(PALETTE.ink),
+                            )
+                            .truncate();
+                            ui.add(label).on_hover_text(&purchase.label);
+                            ui.label(
+                                RichText::new(format_date_fr(purchase.added_on))
+                                    .font(ui_font(12.5))
+                                    .color(PALETTE.muted),
+                            );
+                        },
+                    );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if is_open {
                             if icon_button(ui, Icon::Close, "Remove purchase", true, false)
@@ -347,10 +363,13 @@ pub fn show_purchases(
                             }
                             ui.add_space(2.0);
                         }
-                        ui.label(
-                            RichText::new(format_money(purchase.amount_cents, symbol))
-                                .font(semibold(15.5))
-                                .color(PALETTE.ink),
+                        ui.add(
+                            Label::new(
+                                RichText::new(amount_text)
+                                    .font(semibold(15.5))
+                                    .color(PALETTE.ink),
+                            )
+                            .truncate(),
                         );
                     });
                 });

@@ -665,25 +665,45 @@ fn bills_card(
                         if available.is_finite() && available > 0.0 {
                             ui.set_min_width(available);
                         }
+                        let amount_text = format_money(bill.amount_cents, symbol);
+                        let amount_width = ui
+                            .painter()
+                            .layout_no_wrap(amount_text.clone(), semibold(15.5), PALETTE.ink)
+                            .size()
+                            .x;
+                        let icons_width = if is_open { 34.0 + 2.0 + 34.0 + 4.0 } else { 0.0 };
+                        let name_width =
+                            (available - 36.0 - 2.0 - 2.0 - amount_width - icons_width - 10.0)
+                                .max(80.0);
                         ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
                             if check_circle(ui, paid, is_open).clicked() {
                                 toggle_paid = Some((bill.id, !paid));
                             }
                             ui.add_space(2.0);
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 1.0;
-                                ui.label(
-                                    RichText::new(&bill.name)
-                                        .font(semibold(15.0))
-                                        .color(PALETTE.ink),
-                                );
-                                let share = shares.get(index).copied().flatten();
-                                ui.label(
-                                    RichText::new(bill_meta(&month_key, bill, share))
-                                        .font(ui_font(12.5))
-                                        .color(PALETTE.muted),
-                                );
-                            });
+                            ui.allocate_ui_with_layout(
+                                vec2(name_width, 0.0),
+                                Layout::top_down(Align::Min),
+                                |ui| {
+                                    ui.spacing_mut().item_spacing.y = 1.0;
+                                    let name = Label::new(
+                                        RichText::new(&bill.name)
+                                            .font(semibold(15.0))
+                                            .color(PALETTE.ink),
+                                    )
+                                    .truncate();
+                                    ui.add(name).on_hover_text(&bill.name);
+                                    let share = shares.get(index).copied().flatten();
+                                    ui.add(
+                                        Label::new(
+                                            RichText::new(bill_meta(&month_key, bill, share))
+                                                .font(ui_font(12.5))
+                                                .color(PALETTE.muted),
+                                        )
+                                        .wrap(),
+                                    );
+                                },
+                            );
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if is_open {
                                     if icon_button(ui, Icon::Trash, "Delete bill", true, false)
@@ -703,10 +723,13 @@ fn bills_card(
                                     }
                                     ui.add_space(4.0);
                                 }
-                                ui.label(
-                                    RichText::new(format_money(bill.amount_cents, symbol))
-                                        .font(semibold(15.5))
-                                        .color(PALETTE.ink),
+                                ui.add(
+                                    Label::new(
+                                        RichText::new(amount_text)
+                                            .font(semibold(15.5))
+                                            .color(PALETTE.ink),
+                                    )
+                                    .truncate(),
                                 );
                             });
                         });
@@ -762,6 +785,26 @@ fn bills_card(
             bill_dialog::request_name_focus(&ctx);
             state.bill_dialog = Some(dialog);
         }
+    }
+}
+
+/// Base 60 px hero size, shrunk proportionally so large amounts still fit the
+/// card's inner width (never below 24 px; `Label::truncate` is the last resort).
+fn hero_number_size(ui: &Ui, text: &str, max_width: f32) -> f32 {
+    const BASE: f32 = 60.0;
+    const MIN: f32 = 24.0;
+    if !max_width.is_finite() || max_width <= 0.0 {
+        return BASE;
+    }
+    let natural = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), display(BASE), PALETTE.hero_ink)
+        .size()
+        .x;
+    if natural <= max_width || natural <= 0.0 {
+        BASE
+    } else {
+        (BASE * max_width / natural).clamp(MIN, BASE)
     }
 }
 
@@ -824,14 +867,19 @@ fn hero_card(
             ui.add_space(10.0);
             let has_income = summary.income_total > 0;
             let negative = has_income && summary.free_remaining < 0;
-            ui.label(
-                RichText::new(format_money(summary.free_remaining, symbol))
-                    .font(display(60.0))
-                    .color(if negative {
-                        PALETTE.on_hero_danger
-                    } else {
-                        PALETTE.hero_ink
-                    }),
+            let hero_text = format_money(summary.free_remaining, symbol);
+            let hero_size = hero_number_size(ui, &hero_text, ui.available_width());
+            ui.add(
+                Label::new(
+                    RichText::new(hero_text)
+                        .font(display(hero_size))
+                        .color(if negative {
+                            PALETTE.on_hero_danger
+                        } else {
+                            PALETTE.hero_ink
+                        }),
+                )
+                .truncate(),
             );
 
             if !has_income {
@@ -968,43 +1016,49 @@ fn hero_card(
 
             ui.add_space(12.0);
             if is_open {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
-                    ui.label(
-                        RichText::new("Set aside")
-                            .font(medium(13.0))
-                            .color(PALETTE.hero_muted),
-                    );
-                    if icon_button(ui, Icon::Minus, "Decrease savings rate", rate > 0, true)
-                        .clicked()
-                        && rate > 0
-                    {
-                        rate -= 1;
-                        rate_changed = true;
-                    }
-                    let rate_id = Id::unique(("savings_rate", month_key.as_str()));
-                    let response = percent_field(ui, rate_id, &mut rate, 58.0, true);
-                    if response.changed() {
-                        rate_changed = true;
-                    }
-                    ui.label(
-                        RichText::new("%")
-                            .font(medium(13.0))
-                            .color(PALETTE.hero_ink),
-                    );
-                    if icon_button(ui, Icon::Plus, "Increase savings rate", rate < 100, true)
-                        .clicked()
-                        && rate < 100
-                    {
-                        rate += 1;
-                        rate_changed = true;
-                    }
-                    ui.label(
-                        RichText::new("of income")
-                            .font(medium(13.0))
-                            .color(PALETTE.hero_muted),
-                    );
-                });
+                ui.allocate_ui_with_layout(
+                    vec2(ui.available_width(), 40.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                        ui.label(
+                            RichText::new("Set aside")
+                                .font(medium(13.0))
+                                .color(PALETTE.hero_muted),
+                        );
+                        ui.add_space(4.0);
+                        if icon_button(ui, Icon::Minus, "Decrease savings rate", rate > 0, true)
+                            .clicked()
+                            && rate > 0
+                        {
+                            rate -= 1;
+                            rate_changed = true;
+                        }
+                        let rate_id = Id::unique(("savings_rate", month_key.as_str()));
+                        let response = percent_field(ui, rate_id, &mut rate, 58.0, true);
+                        if response.changed() {
+                            rate_changed = true;
+                        }
+                        ui.label(
+                            RichText::new("%")
+                                .font(medium(13.0))
+                                .color(PALETTE.hero_ink),
+                        );
+                        ui.add_space(4.0);
+                        if icon_button(ui, Icon::Plus, "Increase savings rate", rate < 100, true)
+                            .clicked()
+                            && rate < 100
+                        {
+                            rate += 1;
+                            rate_changed = true;
+                        }
+                        ui.label(
+                            RichText::new("of income")
+                                .font(medium(13.0))
+                                .color(PALETTE.hero_muted),
+                        );
+                    },
+                );
             } else {
                 ui.label(
                     RichText::new(format!("Set aside {rate}% of income"))
@@ -1032,5 +1086,52 @@ mod tests {
         assert_eq!(commit_income_label(&forty), Ok(forty.clone()));
         let forty_one = "x".repeat(41);
         assert_eq!(commit_income_label(&forty_one), Err("Use 1–40 characters."));
+    }
+
+    fn measure_hero(text: &str, max_width: f32) -> (f32, f32) {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        crate::theme::apply_theme(&ctx);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1000.0, 700.0),
+            )),
+            ..Default::default()
+        };
+        let mut measured = None;
+        let mut output = ctx.run_ui(input, |ui| {
+            let size = hero_number_size(ui, text, max_width);
+            let width = ui
+                .painter()
+                .layout_no_wrap(text.to_string(), display(size), PALETTE.hero_ink)
+                .size()
+                .x;
+            measured = Some((size, width));
+        });
+        output.textures_delta.clear();
+        measured.expect("hero measurement ran")
+    }
+
+    #[test]
+    fn hero_number_shrinks_to_fit_narrow_cards() {
+        let (base_size, base_width) = measure_hero("777,00 €", 345.0);
+        assert_eq!(base_size, 60.0);
+        assert!(base_width <= 345.0, "base width {base_width}");
+
+        let (big_size, big_width) = measure_hero("1 234 567,89 €", 260.0);
+        assert!(big_size < 60.0, "expected shrink, got {big_size}");
+        assert!(
+            big_width <= 260.5,
+            "7-figure number should fit 260px, got {big_width} at {big_size}px"
+        );
+        assert!(big_size >= 24.0);
+
+        let (huge_size, huge_width) = measure_hero("999 999 999,99 €", 250.0);
+        assert!(huge_size >= 24.0);
+        assert!(
+            huge_width <= 250.5,
+            "9-figure number should fit 250px, got {huge_width} at {huge_size}px"
+        );
     }
 }
