@@ -3,7 +3,7 @@
 
 use budgeter::icons::Icon;
 use budgeter::theme::{
-    PALETTE, apply_theme, bold, display, install_fonts, medium, semibold, ui_font,
+    apply_theme, bold, display, install_fonts, medium, palette, semibold, ui_font,
 };
 use budgeter::widgets::{
     BannerKind, ButtonKind, Card, PillKind, banner, button, button_with_icon, check_circle,
@@ -22,7 +22,7 @@ struct Gallery {
 impl Gallery {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         install_fonts(&cc.egui_ctx);
-        apply_theme(&cc.egui_ctx);
+        apply_theme(&cc.egui_ctx, false);
         Self {
             name: "Dishwasher".to_string(),
             cents: 52000,
@@ -37,13 +37,13 @@ impl Gallery {
             ui.label(
                 RichText::new("FIELDS & CONTROLS")
                     .font(semibold(11.5))
-                    .color(PALETTE.muted),
+                    .color(palette().muted),
             );
             ui.add_space(12.0);
             ui.label(
                 RichText::new("What is it?")
                     .font(medium(13.0))
-                    .color(PALETTE.ink),
+                    .color(palette().ink),
             );
             ui.add_space(4.0);
             text_field(
@@ -60,7 +60,7 @@ impl Gallery {
                     ui.label(
                         RichText::new("Amount")
                             .font(medium(13.0))
-                            .color(PALETTE.ink),
+                            .color(palette().ink),
                     );
                     ui.add_space(4.0);
                     money_field(
@@ -78,7 +78,7 @@ impl Gallery {
                     ui.label(
                         RichText::new("Savings rate")
                             .font(medium(13.0))
-                            .color(PALETTE.ink),
+                            .color(palette().ink),
                     );
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
@@ -92,7 +92,7 @@ impl Gallery {
                         ui.label(
                             RichText::new("% of income")
                                 .font(ui_font(13.0))
-                                .color(PALETTE.muted),
+                                .color(palette().muted),
                         );
                     });
                 });
@@ -102,7 +102,7 @@ impl Gallery {
             ui.label(
                 RichText::new("Check circles")
                     .font(medium(13.0))
-                    .color(PALETTE.ink),
+                    .color(palette().ink),
             );
             ui.add_space(4.0);
             ui.horizontal(|ui| {
@@ -116,7 +116,7 @@ impl Gallery {
                 ui.label(
                     RichText::new("Read-only")
                         .font(ui_font(14.0))
-                        .color(PALETTE.muted),
+                        .color(palette().muted),
                 );
             });
             ui.add_space(14.0);
@@ -124,13 +124,17 @@ impl Gallery {
             ui.label(
                 RichText::new("Toggle")
                     .font(medium(13.0))
-                    .color(PALETTE.ink),
+                    .color(palette().ink),
             );
             ui.add_space(4.0);
             toggle(ui, &mut self.repeats, "Repeats every month");
 
             ui.add_space(12.0);
-            ui.label(RichText::new("Pills").font(medium(13.0)).color(PALETTE.ink));
+            ui.label(
+                RichText::new("Pills")
+                    .font(medium(13.0))
+                    .color(palette().ink),
+            );
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 pill(ui, "Closed", PillKind::Neutral);
@@ -143,34 +147,34 @@ impl Gallery {
 
     fn hero_card(&self, ui: &mut egui::Ui) {
         Card::new()
-            .fill(PALETTE.hero_bg)
-            .stroke(Stroke::new(1.0, PALETTE.hero_bg))
+            .fill(palette().hero_bg)
+            .stroke(Stroke::new(1.0, palette().hero_bg))
             .radius(20)
             .padding(28)
             .show(ui, |ui| {
                 ui.label(
                     RichText::new("FREE TO SPEND THIS MONTH")
                         .font(semibold(11.5))
-                        .color(PALETTE.hero_muted),
+                        .color(palette().hero_muted),
                 );
                 ui.add_space(10.0);
                 ui.label(
                     RichText::new("777,00 €")
                         .font(display(60.0))
-                        .color(PALETTE.hero_ink),
+                        .color(palette().hero_ink),
                 );
                 ui.label(
                     RichText::new("after 815,00 € in bills and 398,00 € set aside")
                         .font(ui_font(14.0))
-                        .color(PALETTE.hero_muted),
+                        .color(palette().hero_muted),
                 );
                 ui.add_space(20.0);
                 split_bar(
                     ui,
                     &[
-                        (PALETTE.hero_clay, 81500),
-                        (PALETTE.hero_sage, 39800),
-                        (PALETTE.hero_gold, 77700),
+                        (palette().hero_clay, 81500),
+                        (palette().hero_sage, 39800),
+                        (palette().hero_gold, 77700),
                     ],
                     199000,
                 );
@@ -178,7 +182,7 @@ impl Gallery {
                 ui.label(
                     RichText::new("Bills 41%  ·  Savings 20%  ·  Free 39%")
                         .font(medium(13.0))
-                        .color(PALETTE.hero_muted),
+                        .color(palette().hero_muted),
                 );
                 ui.add_space(12.0);
                 ui.horizontal_wrapped(|ui| {
@@ -193,7 +197,7 @@ impl Gallery {
             ui.label(
                 RichText::new("BUTTONS & ICONS")
                     .font(semibold(11.5))
-                    .color(PALETTE.muted),
+                    .color(palette().muted),
             );
             ui.add_space(12.0);
             ui.horizontal_wrapped(|ui| {
@@ -239,38 +243,38 @@ impl Gallery {
                 ui.label(
                     RichText::new("Budgeter")
                         .font(display(34.0))
-                        .color(PALETTE.ink),
+                        .color(palette().ink),
                 );
                 ui.add_space(10.0);
                 ui.label(
                     RichText::new("Instrument Serif · Barlow")
                         .font(ui_font(13.0))
-                        .color(PALETTE.muted),
+                        .color(palette().muted),
                 );
             });
             ui.add_space(8.0);
             ui.label(
                 RichText::new("Money in")
                     .font(semibold(18.0))
-                    .color(PALETTE.ink),
+                    .color(palette().ink),
             );
             ui.label(
                 RichText::new(
                     "You enter real income and bills; savings is a percentage you choose; the verdict uses real amounts.",
                 )
                 .font(ui_font(14.5))
-                .color(PALETTE.ink),
+                .color(palette().ink),
             );
             ui.add_space(4.0);
             ui.label(
                 RichText::new("1 990,00 €  ·  815,00 €  ·  398,00 €  ·  520,50 €  ·  −43,00 €")
                     .font(semibold(18.0))
-                    .color(PALETTE.ink),
+                    .color(palette().ink),
             );
             ui.label(
                 RichText::new("BOLD 14  /  Medium 13  /  Small caption 12")
                     .font(bold(14.0))
-                    .color(PALETTE.muted),
+                    .color(palette().muted),
             );
         });
     }
@@ -279,19 +283,19 @@ impl Gallery {
 impl eframe::App for Gallery {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         egui::CentralPanel::default()
-            .frame(Frame::NONE.fill(PALETTE.canvas))
+            .frame(Frame::NONE.fill(palette().canvas))
             .show(ui, |ui| {
                 ScrollArea::vertical().show(ui, |ui| {
                     Frame::NONE.inner_margin(Margin::same(32)).show(ui, |ui| {
                         ui.label(
                             RichText::new("Budgeter · Style gallery")
                                 .font(display(40.0))
-                                .color(PALETTE.ink),
+                                .color(palette().ink),
                         );
                         ui.label(
                             RichText::new("Quiet money desk — warm canvas, serif voice, forest hero, hand-built controls.")
                                 .font(ui_font(14.5))
-                                .color(PALETTE.muted),
+                                .color(palette().muted),
                         );
                         ui.add_space(20.0);
 
@@ -312,7 +316,7 @@ impl eframe::App for Gallery {
                                     ui.label(
                                         RichText::new("BANNERS")
                                             .font(semibold(11.5))
-                                            .color(PALETTE.muted),
+                                            .color(palette().muted),
                                     );
                                     ui.add_space(10.0);
                                     banner(ui, BannerKind::Info, "A new month has started. I've copied your income and recurring bills into December 2026.", true);
@@ -327,7 +331,7 @@ impl eframe::App for Gallery {
                         ui.label(
                             RichText::new(format!("Checked amount: {}  ·  savings rate {}%", budgeter::format::format_money(self.cents, "€"), self.percent))
                                 .font(ui_font(13.0))
-                                .color(PALETTE.muted),
+                                .color(palette().muted),
                         );
                     });
                 });
@@ -340,13 +344,13 @@ impl eframe::App for Gallery {
                 ui.label(
                     RichText::new("Settings")
                         .font(display(28.0))
-                        .color(PALETTE.ink),
+                        .color(palette().ink),
                 );
                 ui.add_space(12.0);
                 ui.label(
                     RichText::new("This is the modal shell used for bills and settings.")
                         .font(ui_font(14.5))
-                        .color(PALETTE.ink),
+                        .color(palette().ink),
                 );
                 ui.add_space(20.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

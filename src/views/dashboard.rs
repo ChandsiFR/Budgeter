@@ -7,7 +7,7 @@ use crate::i18n::{self, Lang};
 use crate::icons::{Icon, paint_icon};
 use crate::lifecycle::due_date;
 use crate::model::Bill;
-use crate::theme::{PALETTE, display, medium, semibold, ui_font};
+use crate::theme::{display, medium, palette, semibold, ui_font};
 use crate::views::bill_dialog::{self, BillDialog, DeleteBill};
 use crate::views::check_card;
 use crate::views::settings_dialog::{self, SettingsDraft};
@@ -93,12 +93,12 @@ fn top_bar(ui: &mut Ui, state: &mut BudgetUi) {
             let button_size = 34.0;
             let label_width = ui
                 .painter()
-                .layout_no_wrap(label_text.clone(), display(30.0), PALETTE.ink)
+                .layout_no_wrap(label_text.clone(), display(30.0), palette().ink)
                 .size()
                 .x;
             let closed_width = if is_closed {
                 ui.painter()
-                    .layout_no_wrap(closed_text.to_string(), medium(12.0), PALETTE.muted)
+                    .layout_no_wrap(closed_text.to_string(), medium(12.0), palette().muted)
                     .size()
                     .x
                     + 20.0
@@ -121,15 +121,15 @@ fn top_bar(ui: &mut Ui, state: &mut BudgetUi) {
                 egui::pos2(rect.left() + 11.0, rect.center().y),
                 vec2(22.0, 22.0),
             );
-            paint_icon(ui.painter(), Icon::Mark, mark_rect, PALETTE.primary, 1.9);
+            paint_icon(ui.painter(), Icon::Mark, mark_rect, palette().primary, 1.9);
             let word_galley =
                 ui.painter()
-                    .layout_no_wrap("Budgeter".to_string(), display(26.0), PALETTE.ink);
+                    .layout_no_wrap("Budgeter".to_string(), display(26.0), palette().ink);
             let word_pos = egui::pos2(
                 rect.left() + 30.0,
                 rect.center().y - word_galley.size().y / 2.0,
             );
-            ui.painter().galley(word_pos, word_galley, PALETTE.ink);
+            ui.painter().galley(word_pos, word_galley, palette().ink);
 
             let mut go_prev = false;
             let mut go_next = false;
@@ -153,7 +153,7 @@ fn top_bar(ui: &mut Ui, state: &mut BudgetUi) {
                     ui.label(
                         RichText::new(&label_text)
                             .font(display(30.0))
-                            .color(PALETTE.ink),
+                            .color(palette().ink),
                     );
                     if icon_button(
                         ui,
@@ -205,7 +205,7 @@ fn top_bar(ui: &mut Ui, state: &mut BudgetUi) {
     ui.painter().hline(
         bar.response.rect.x_range(),
         bar.response.rect.bottom(),
-        Stroke::new(1.0, PALETTE.line),
+        Stroke::new(1.0, palette().line),
     );
 
     if open_settings {
@@ -246,7 +246,7 @@ fn closed_notice(ui: &mut Ui, state: &mut BudgetUi) {
     let back_text = i18n::tf(lang, "closed.back", &[("month", &open_label)]);
     let mut go_current = false;
     Frame::new()
-        .fill(PALETTE.well)
+        .fill(palette().well)
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::symmetric(16, 8))
         .show(ui, |ui| {
@@ -258,7 +258,7 @@ fn closed_notice(ui: &mut Ui, state: &mut BudgetUi) {
                 let link = egui::Link::new(
                     RichText::new(&back_text)
                         .font(medium(13.5))
-                        .color(PALETTE.primary),
+                        .color(palette().primary),
                 );
                 if ui.add(link).clicked() {
                     go_current = true;
@@ -267,7 +267,7 @@ fn closed_notice(ui: &mut Ui, state: &mut BudgetUi) {
                     ui.label(
                         RichText::new(i18n::t(lang, "closed.notice"))
                             .font(ui_font(13.5))
-                            .color(PALETTE.ink),
+                            .color(palette().ink),
                     );
                 });
             });
@@ -315,7 +315,7 @@ fn kicker(ui: &mut Ui, text: &str) {
     ui.label(
         RichText::new(text)
             .font(semibold(11.5))
-            .color(PALETTE.muted),
+            .color(palette().muted),
     );
 }
 
@@ -323,19 +323,19 @@ fn kicker_dark(ui: &mut Ui, text: &str) {
     ui.label(
         RichText::new(text)
             .font(semibold(11.5))
-            .color(PALETTE.hero_muted),
+            .color(palette().hero_muted),
     );
 }
 
 fn hairline(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter()
-        .rect_filled(rect, CornerRadius::same(0), PALETTE.line);
+        .rect_filled(rect, CornerRadius::same(0), palette().line);
 }
 
 fn empty_panel(ui: &mut Ui, title: &str, body: &str) {
     Frame::new()
-        .fill(PALETTE.well)
+        .fill(palette().well)
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(16))
         .show(ui, |ui| {
@@ -343,9 +343,16 @@ fn empty_panel(ui: &mut Ui, title: &str, body: &str) {
             if available.is_finite() && available > 0.0 {
                 ui.set_min_width(available);
             }
-            ui.label(RichText::new(title).font(medium(14.0)).color(PALETTE.ink));
+            ui.label(RichText::new(title).font(medium(14.0)).color(palette().ink));
             ui.add_space(2.0);
-            ui.add(Label::new(RichText::new(body).font(ui_font(13.0)).color(PALETTE.muted)).wrap());
+            ui.add(
+                Label::new(
+                    RichText::new(body)
+                        .font(ui_font(13.0))
+                        .color(palette().muted),
+                )
+                .wrap(),
+            );
         });
 }
 
@@ -354,13 +361,17 @@ fn total_row(ui: &mut Ui, label: &str, cents: i64, symbol: &str, strong: bool) {
         ui.label(
             RichText::new(label)
                 .font(if strong { medium(13.5) } else { ui_font(13.5) })
-                .color(if strong { PALETTE.ink } else { PALETTE.muted }),
+                .color(if strong {
+                    palette().ink
+                } else {
+                    palette().muted
+                }),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.label(
                 RichText::new(format_money(cents, symbol))
                     .font(semibold(15.5))
-                    .color(PALETTE.ink),
+                    .color(palette().ink),
             );
         });
     });
@@ -481,7 +492,7 @@ fn money_in_card(
                                     Label::new(
                                         RichText::new(i18n::t(lang, message))
                                             .font(ui_font(13.0))
-                                            .color(PALETTE.danger_ink),
+                                            .color(palette().danger_ink),
                                     )
                                     .wrap(),
                                 );
@@ -534,7 +545,7 @@ fn money_in_card(
                 ui.label(
                     RichText::new(i18n::t(lang, "money.quick"))
                         .font(ui_font(12.0))
-                        .color(PALETTE.muted),
+                        .color(palette().muted),
                 );
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
@@ -553,9 +564,9 @@ fn money_in_card(
                 }
                 ui.horizontal(|ui| {
                     let color = if line.amount_cents == 0 {
-                        PALETTE.muted
+                        palette().muted
                     } else {
-                        PALETTE.ink
+                        palette().ink
                     };
                     ui.label(RichText::new(&line.label).font(ui_font(14.5)).color(color));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -576,13 +587,13 @@ fn money_in_card(
             ui.label(
                 RichText::new(i18n::t(lang, "money.total"))
                     .font(ui_font(13.5))
-                    .color(PALETTE.muted),
+                    .color(palette().muted),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
                     RichText::new(format_money(summary.income_total, symbol))
                         .font(semibold(18.0))
-                        .color(PALETTE.ink),
+                        .color(palette().ink),
                 );
             });
         });
@@ -689,7 +700,7 @@ fn bills_card(
             let empty_copy = i18n::t(lang, "bills.empty_body");
             if is_open {
                 Frame::new()
-                    .fill(PALETTE.well)
+                    .fill(palette().well)
                     .corner_radius(CornerRadius::same(12))
                     .inner_margin(Margin::same(16))
                     .show(ui, |ui| {
@@ -700,14 +711,14 @@ fn bills_card(
                         ui.label(
                             RichText::new(empty_title)
                                 .font(medium(14.0))
-                                .color(PALETTE.ink),
+                                .color(palette().ink),
                         );
                         ui.add_space(2.0);
                         ui.add(
                             Label::new(
                                 RichText::new(empty_copy)
                                     .font(ui_font(13.0))
-                                    .color(PALETTE.muted),
+                                    .color(palette().muted),
                             )
                             .wrap(),
                         );
@@ -735,7 +746,7 @@ fn bills_card(
                 let paid = bill.paid;
                 Frame::new()
                     .fill(if paid {
-                        PALETTE.well
+                        palette().well
                     } else {
                         Color32::TRANSPARENT
                     })
@@ -749,7 +760,7 @@ fn bills_card(
                         let amount_text = format_money(bill.amount_cents, symbol);
                         let amount_width = ui
                             .painter()
-                            .layout_no_wrap(amount_text.clone(), semibold(15.5), PALETTE.ink)
+                            .layout_no_wrap(amount_text.clone(), semibold(15.5), palette().ink)
                             .size()
                             .x;
                         let icons_width = if is_open {
@@ -774,7 +785,7 @@ fn bills_card(
                                     let name = Label::new(
                                         RichText::new(&bill.name)
                                             .font(semibold(15.0))
-                                            .color(PALETTE.ink),
+                                            .color(palette().ink),
                                     )
                                     .truncate();
                                     ui.add(name).on_hover_text(&bill.name);
@@ -783,7 +794,7 @@ fn bills_card(
                                         Label::new(
                                             RichText::new(bill_meta(&month_key, bill, share, lang))
                                                 .font(ui_font(12.5))
-                                                .color(PALETTE.muted),
+                                                .color(palette().muted),
                                         )
                                         .wrap(),
                                     );
@@ -824,7 +835,7 @@ fn bills_card(
                                     Label::new(
                                         RichText::new(amount_text)
                                             .font(semibold(15.5))
-                                            .color(PALETTE.ink),
+                                            .color(palette().ink),
                                     )
                                     .truncate(),
                                 );
@@ -857,7 +868,7 @@ fn bills_card(
             Label::new(
                 RichText::new(i18n::t(lang, "bills.paid_helper"))
                     .font(ui_font(12.0))
-                    .color(PALETTE.muted),
+                    .color(palette().muted),
             )
             .wrap(),
         );
@@ -905,7 +916,7 @@ fn hero_number_size(ui: &Ui, text: &str, max_width: f32) -> f32 {
     }
     let natural = ui
         .painter()
-        .layout_no_wrap(text.to_string(), display(BASE), PALETTE.hero_ink)
+        .layout_no_wrap(text.to_string(), display(BASE), palette().hero_ink)
         .size()
         .x;
     if natural <= max_width || natural <= 0.0 {
@@ -930,7 +941,7 @@ fn legend_item(ui: &mut Ui, color: Color32, text: &str) {
         ui.label(
             RichText::new(text)
                 .font(medium(13.0))
-                .color(PALETTE.hero_muted),
+                .color(palette().hero_muted),
         );
     });
 }
@@ -944,7 +955,7 @@ fn hero_over_pill(ui: &mut Ui, text: &str) {
             ui.label(
                 RichText::new(text)
                     .font(medium(12.0))
-                    .color(PALETTE.on_hero_danger),
+                    .color(palette().on_hero_danger),
             );
         });
 }
@@ -966,8 +977,8 @@ fn hero_card(
     let mut rate_changed = false;
 
     Card::new()
-        .fill(PALETTE.hero_bg)
-        .stroke(Stroke::new(1.0, PALETTE.hero_bg))
+        .fill(palette().hero_bg)
+        .stroke(Stroke::new(1.0, palette().hero_bg))
         .radius(20)
         .padding(28)
         .show(ui, |ui| {
@@ -982,9 +993,9 @@ fn hero_card(
                     RichText::new(hero_text)
                         .font(display(hero_size))
                         .color(if negative {
-                            PALETTE.on_hero_danger
+                            palette().on_hero_danger
                         } else {
-                            PALETTE.hero_ink
+                            palette().hero_ink
                         }),
                 )
                 .truncate(),
@@ -995,7 +1006,7 @@ fn hero_card(
                 ui.label(
                     RichText::new(i18n::t(lang, "hero.empty_caption"))
                         .font(ui_font(14.0))
-                        .color(PALETTE.hero_muted),
+                        .color(palette().hero_muted),
                 );
                 ui.add_space(18.0);
                 split_bar(ui, &[], 0);
@@ -1018,7 +1029,7 @@ fn hero_card(
                 ui.label(
                     RichText::new(caption)
                         .font(ui_font(14.0))
-                        .color(PALETTE.hero_muted),
+                        .color(palette().hero_muted),
                 );
                 if negative {
                     ui.add_space(8.0);
@@ -1029,14 +1040,14 @@ fn hero_card(
                 ui.add_space(18.0);
                 let purchases_color = Color32::from_rgba_unmultiplied(0xF0, 0xC3, 0x6A, 190);
                 let mut segments: Vec<(Color32, i64)> = vec![
-                    (PALETTE.hero_clay, summary.bills_total),
-                    (PALETTE.hero_sage, summary.savings_cents),
+                    (palette().hero_clay, summary.bills_total),
+                    (palette().hero_sage, summary.savings_cents),
                 ];
                 if summary.purchases_total > 0 {
                     segments.push((purchases_color, summary.purchases_total));
                 }
                 if summary.free_remaining > 0 {
-                    segments.push((PALETTE.hero_gold, summary.free_remaining));
+                    segments.push((palette().hero_gold, summary.free_remaining));
                 }
                 split_bar(ui, &segments, summary.bar_denominator);
 
@@ -1046,13 +1057,13 @@ fn hero_card(
                     let bills_pct = pct_text(summary.bills_share);
                     legend_item(
                         ui,
-                        PALETTE.hero_clay,
+                        palette().hero_clay,
                         &i18n::tf(lang, "legend.bills", &[("pct", &bills_pct)]),
                     );
                     let savings_pct = pct_text(summary.savings_share);
                     legend_item(
                         ui,
-                        PALETTE.hero_sage,
+                        palette().hero_sage,
                         &i18n::tf(lang, "legend.savings", &[("pct", &savings_pct)]),
                     );
                     if summary.purchases_total > 0 {
@@ -1067,7 +1078,7 @@ fn hero_card(
                         let free_pct = pct_text(summary.free_share);
                         legend_item(
                             ui,
-                            PALETTE.hero_gold,
+                            palette().hero_gold,
                             &i18n::tf(lang, "legend.free", &[("pct", &free_pct)]),
                         );
                     }
@@ -1134,7 +1145,7 @@ fn hero_card(
                         ui.label(
                             RichText::new(i18n::t(lang, "hero.set_aside"))
                                 .font(medium(13.0))
-                                .color(PALETTE.hero_muted),
+                                .color(palette().hero_muted),
                         );
                         ui.add_space(4.0);
                         if icon_button(
@@ -1158,7 +1169,7 @@ fn hero_card(
                         ui.label(
                             RichText::new("%")
                                 .font(medium(13.0))
-                                .color(PALETTE.hero_ink),
+                                .color(palette().hero_ink),
                         );
                         ui.add_space(4.0);
                         if icon_button(
@@ -1177,7 +1188,7 @@ fn hero_card(
                         ui.label(
                             RichText::new(i18n::t(lang, "hero.of_income"))
                                 .font(medium(13.0))
-                                .color(PALETTE.hero_muted),
+                                .color(palette().hero_muted),
                         );
                     },
                 );
@@ -1190,7 +1201,7 @@ fn hero_card(
                         &[("rate", &rate_text)],
                     ))
                     .font(medium(13.0))
-                    .color(PALETTE.hero_muted),
+                    .color(palette().hero_muted),
                 );
             }
         });
@@ -1218,7 +1229,7 @@ mod tests {
     fn measure_hero(text: &str, max_width: f32) -> (f32, f32) {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        crate::theme::apply_theme(&ctx);
+        crate::theme::apply_theme(&ctx, false);
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -1231,7 +1242,7 @@ mod tests {
             let size = hero_number_size(ui, text, max_width);
             let width = ui
                 .painter()
-                .layout_no_wrap(text.to_string(), display(size), PALETTE.hero_ink)
+                .layout_no_wrap(text.to_string(), display(size), palette().hero_ink)
                 .size()
                 .x;
             measured = Some((size, width));

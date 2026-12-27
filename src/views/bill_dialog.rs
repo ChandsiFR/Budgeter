@@ -3,7 +3,7 @@
 use crate::app::BudgetUi;
 use crate::i18n::{self, Lang};
 use crate::model::{Bill, Cents, Id as RowId, ModelError};
-use crate::theme::{PALETTE, display, medium, ui_font};
+use crate::theme::{display, medium, palette, ui_font};
 use crate::widgets::{
     ButtonKind, button, button_with_id, chip, field_has_error, modal_shell, money_field,
     text_field, toggle,
@@ -121,12 +121,19 @@ fn valid_name(raw: &str) -> bool {
 }
 
 fn field_label(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).font(medium(13.0)).color(PALETTE.ink));
+    ui.label(RichText::new(text).font(medium(13.0)).color(palette().ink));
     ui.add_space(4.0);
 }
 
 fn helper(ui: &mut Ui, text: &str) {
-    ui.add(Label::new(RichText::new(text).font(ui_font(13.0)).color(PALETTE.muted)).wrap());
+    ui.add(
+        Label::new(
+            RichText::new(text)
+                .font(ui_font(13.0))
+                .color(palette().muted),
+        )
+        .wrap(),
+    );
 }
 
 fn error_line(ui: &mut Ui, text: &str) {
@@ -135,7 +142,7 @@ fn error_line(ui: &mut Ui, text: &str) {
         Label::new(
             RichText::new(text)
                 .font(ui_font(13.0))
-                .color(PALETTE.danger_ink),
+                .color(palette().danger_ink),
         )
         .wrap(),
     );
@@ -170,10 +177,17 @@ fn show_delete_confirm(ctx: &Context, state: &mut BudgetUi, lang: Lang) {
         ui.label(
             RichText::new(i18n::t(lang, "delete.title"))
                 .font(display(28.0))
-                .color(PALETTE.ink),
+                .color(palette().ink),
         );
         ui.add_space(10.0);
-        ui.add(Label::new(RichText::new(&copy).font(ui_font(14.5)).color(PALETTE.ink)).wrap());
+        ui.add(
+            Label::new(
+                RichText::new(&copy)
+                    .font(ui_font(14.5))
+                    .color(palette().ink),
+            )
+            .wrap(),
+        );
         ui.add_space(20.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if button_with_id(
@@ -242,7 +256,11 @@ fn show_bill_form(ctx: &Context, state: &mut BudgetUi, lang: Lang) {
     let mut name_focused = false;
 
     let shell = modal_shell(ctx, Id::unique("bill_modal"), 500.0, |ui| {
-        ui.label(RichText::new(title).font(display(28.0)).color(PALETTE.ink));
+        ui.label(
+            RichText::new(title)
+                .font(display(28.0))
+                .color(palette().ink),
+        );
         ui.add_space(16.0);
 
         field_label(ui, i18n::t(lang, "bill.name"));
@@ -321,7 +339,7 @@ fn show_bill_form(ctx: &Context, state: &mut BudgetUi, lang: Lang) {
         ui.label(
             RichText::new(i18n::t(lang, "bill.common_bills"))
                 .font(ui_font(12.0))
-                .color(PALETTE.muted),
+                .color(palette().muted),
         );
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {

@@ -4,7 +4,7 @@ use crate::i18n::{self, Lang};
 use crate::lifecycle::{MonthChange, ensure_open_month};
 use crate::model::{BudgetData, Cents};
 use crate::storage::{self, LoadNotice, LoadOutcome};
-use crate::theme::{PALETTE, apply_theme, display, install_fonts, medium, semibold, ui_font};
+use crate::theme::{ThemePref, display, install_fonts, medium, palette, semibold, sync, ui_font};
 use crate::views;
 use crate::views::bill_dialog::{BillDialog, DeleteBill};
 use crate::views::settings_dialog::SettingsDraft;
@@ -93,7 +93,6 @@ pub struct BudgeterApp {
 impl BudgeterApp {
     pub fn new(cc: &eframe::CreationContext<'_>, path: PathBuf) -> Self {
         install_fonts(&cc.egui_ctx);
-        apply_theme(&cc.egui_ctx);
         let today = Local::now().date_naive();
 
         let screen = match storage::load(&path) {
@@ -181,20 +180,20 @@ impl BudgeterApp {
                             ui.label(
                                 RichText::new("BUDGETER")
                                     .font(semibold(11.5))
-                                    .color(PALETTE.muted),
+                                    .color(palette().muted),
                             );
                             ui.add_space(8.0);
                             ui.label(
                                 RichText::new(&recovery.title)
                                     .font(display(34.0))
-                                    .color(PALETTE.ink),
+                                    .color(palette().ink),
                             );
                             ui.add_space(10.0);
                             ui.add(
                                 Label::new(
                                     RichText::new(&recovery.message)
                                         .font(ui_font(14.5))
-                                        .color(PALETTE.ink),
+                                        .color(palette().ink),
                                 )
                                 .wrap(),
                             );
@@ -202,11 +201,11 @@ impl BudgeterApp {
                             ui.label(
                                 RichText::new("Your data file")
                                     .font(medium(12.5))
-                                    .color(PALETTE.muted),
+                                    .color(palette().muted),
                             );
                             ui.add_space(4.0);
                             Frame::new()
-                                .fill(PALETTE.well)
+                                .fill(palette().well)
                                 .corner_radius(egui::CornerRadius::same(10))
                                 .inner_margin(Margin::symmetric(12, 10))
                                 .show(ui, |ui| {
@@ -218,7 +217,7 @@ impl BudgeterApp {
                                         Label::new(
                                             RichText::new(recovery.path.display().to_string())
                                                 .font(FontId::monospace(12.5))
-                                                .color(PALETTE.ink),
+                                                .color(palette().ink),
                                         )
                                         .wrap(),
                                     );
@@ -269,8 +268,13 @@ fn open_folder_best_effort(path: &Path) {
 
 impl eframe::App for BudgeterApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let theme_pref = match &self.screen {
+            Screen::Budget(state) => state.data.settings.theme,
+            Screen::Recovery(_) => ThemePref::Auto,
+        };
+        sync(ui.ctx(), theme_pref);
         CentralPanel::default()
-            .frame(Frame::NONE.fill(PALETTE.canvas))
+            .frame(Frame::NONE.fill(palette().canvas))
             .show(ui, |ui| match &mut self.screen {
                 Screen::Recovery(recovery) => Self::recovery_ui(ui, recovery),
                 Screen::Budget(state) => {

@@ -19,6 +19,11 @@ pub fn lookup(lang: Lang, key: &str) -> Option<&'static str> {
 
 fn en(key: &str) -> Option<&'static str> {
     match key {
+        "settings.appearance" => Some("Appearance"),
+        "settings.appearance_help" => Some("Light, Dark, or Auto to follow Windows."),
+        "theme.light" => Some("Light"),
+        "theme.dark" => Some("Dark"),
+        "theme.auto" => Some("Auto"),
         "app.settings" => Some("Settings"),
         "month.jan" => Some("January"),
         "month.feb" => Some("February"),
@@ -178,6 +183,11 @@ fn en(key: &str) -> Option<&'static str> {
 
 fn fr(key: &str) -> Option<&'static str> {
     match key {
+        "settings.appearance" => Some("Apparence"),
+        "settings.appearance_help" => Some("Clair, Sombre, ou Auto pour suivre Windows."),
+        "theme.light" => Some("Clair"),
+        "theme.dark" => Some("Sombre"),
+        "theme.auto" => Some("Auto"),
         "app.settings" => Some("Paramètres"),
         "month.jan" => Some("janvier"),
         "month.feb" => Some("février"),
@@ -347,6 +357,11 @@ fn fr(key: &str) -> Option<&'static str> {
 
 fn es(key: &str) -> Option<&'static str> {
     match key {
+        "settings.appearance" => Some("Apariencia"),
+        "settings.appearance_help" => Some("Claro, Oscuro o Automático para seguir a Windows."),
+        "theme.light" => Some("Claro"),
+        "theme.dark" => Some("Oscuro"),
+        "theme.auto" => Some("Automático"),
         "app.settings" => Some("Ajustes"),
         "month.jan" => Some("enero"),
         "month.feb" => Some("febrero"),
@@ -506,6 +521,11 @@ fn es(key: &str) -> Option<&'static str> {
 
 fn de(key: &str) -> Option<&'static str> {
     match key {
+        "settings.appearance" => Some("Darstellung"),
+        "settings.appearance_help" => Some("Hell, Dunkel oder Automatisch, um Windows zu folgen."),
+        "theme.light" => Some("Hell"),
+        "theme.dark" => Some("Dunkel"),
+        "theme.auto" => Some("Automatisch"),
         "app.settings" => Some("Einstellungen"),
         "month.jan" => Some("Januar"),
         "month.feb" => Some("Februar"),
@@ -673,6 +693,11 @@ fn de(key: &str) -> Option<&'static str> {
 
 fn zh(key: &str) -> Option<&'static str> {
     match key {
+        "settings.appearance" => Some("外观"),
+        "settings.appearance_help" => Some("浅色、深色，或跟随 Windows 自动切换。"),
+        "theme.light" => Some("浅色"),
+        "theme.dark" => Some("深色"),
+        "theme.auto" => Some("跟随系统"),
         "app.settings" => Some("设置"),
         "month.jan" => Some("一月"),
         "month.feb" => Some("二月"),
@@ -812,6 +837,11 @@ fn zh(key: &str) -> Option<&'static str> {
 
 fn ja(key: &str) -> Option<&'static str> {
     match key {
+        "settings.appearance" => Some("外観"),
+        "settings.appearance_help" => Some("ライト、ダーク、または Windows に合わせて自動。"),
+        "theme.light" => Some("ライト"),
+        "theme.dark" => Some("ダーク"),
+        "theme.auto" => Some("自動"),
         "app.settings" => Some("設定"),
         "month.jan" => Some("1月"),
         "month.feb" => Some("2月"),
@@ -965,6 +995,11 @@ fn ja(key: &str) -> Option<&'static str> {
 
 fn ko(key: &str) -> Option<&'static str> {
     match key {
+        "settings.appearance" => Some("화면 모드"),
+        "settings.appearance_help" => Some("라이트, 다크, 또는 Windows 설정에 맞춰 자동."),
+        "theme.light" => Some("라이트"),
+        "theme.dark" => Some("다크"),
+        "theme.auto" => Some("자동"),
         "app.settings" => Some("설정"),
         "month.jan" => Some("1월"),
         "month.feb" => Some("2월"),
@@ -1118,6 +1153,11 @@ fn ko(key: &str) -> Option<&'static str> {
 
 fn ar(key: &str) -> Option<&'static str> {
     match key {
+        "settings.appearance" => Some("المظهر"),
+        "settings.appearance_help" => Some("فاتح أو داكن أو تلقائي لمتابعة إعدادات Windows."),
+        "theme.light" => Some("فاتح"),
+        "theme.dark" => Some("داكن"),
+        "theme.auto" => Some("تلقائي"),
         "app.settings" => Some("الإعدادات"),
         "month.jan" => Some("يناير"),
         "month.feb" => Some("فبراير"),
@@ -1265,6 +1305,11 @@ fn ar(key: &str) -> Option<&'static str> {
 
 fn hi(key: &str) -> Option<&'static str> {
     match key {
+        "settings.appearance" => Some("दिखावट"),
+        "settings.appearance_help" => Some("लाइट, डार्क, या Windows का अनुसरण करने के लिए ऑटो।"),
+        "theme.light" => Some("लाइट"),
+        "theme.dark" => Some("डार्क"),
+        "theme.auto" => Some("ऑटो"),
         "app.settings" => Some("सेटिंग्स"),
         "month.jan" => Some("जनवरी"),
         "month.feb" => Some("फ़रवरी"),
@@ -1414,6 +1459,11 @@ fn hi(key: &str) -> Option<&'static str> {
 
 fn id(key: &str) -> Option<&'static str> {
     match key {
+        "settings.appearance" => Some("Tampilan"),
+        "settings.appearance_help" => Some("Terang, Gelap, atau Otomatis mengikuti Windows."),
+        "theme.light" => Some("Terang"),
+        "theme.dark" => Some("Gelap"),
+        "theme.auto" => Some("Otomatis"),
         "app.settings" => Some("Pengaturan"),
         "month.jan" => Some("Januari"),
         "month.feb" => Some("Februari"),
@@ -1577,6 +1627,11 @@ fn id(key: &str) -> Option<&'static str> {
 
 fn ru(key: &str) -> Option<&'static str> {
     match key {
+        "settings.appearance" => Some("Оформление"),
+        "settings.appearance_help" => Some("Светлая, тёмная или авто — как в Windows."),
+        "theme.light" => Some("Светлая"),
+        "theme.dark" => Some("Тёмная"),
+        "theme.auto" => Some("Авто"),
         "app.settings" => Some("Настройки"),
         "month.jan" => Some("Январь"),
         "month.feb" => Some("Февраль"),
@@ -1740,6 +1795,11 @@ fn ru(key: &str) -> Option<&'static str> {
 
 fn pt(key: &str) -> Option<&'static str> {
     match key {
+        "settings.appearance" => Some("Aparência"),
+        "settings.appearance_help" => Some("Claro, Escuro ou Automático para seguir o Windows."),
+        "theme.light" => Some("Claro"),
+        "theme.dark" => Some("Escuro"),
+        "theme.auto" => Some("Automático"),
         "app.settings" => Some("Configurações"),
         "month.jan" => Some("janeiro"),
         "month.feb" => Some("fevereiro"),
