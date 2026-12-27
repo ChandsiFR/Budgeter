@@ -68,6 +68,7 @@ fn demo_ui() -> BudgetUi {
         settings_dialog: None,
         bill_dialog: None,
         delete_bill: None,
+        start_next_open: false,
         check_label: String::new(),
         check_amount_cents: 0,
     }
@@ -140,6 +141,7 @@ fn history_ui() -> BudgetUi {
         settings_dialog: None,
         bill_dialog: None,
         delete_bill: None,
+        start_next_open: false,
         check_label: String::new(),
         check_amount_cents: 0,
     }
@@ -169,6 +171,7 @@ fn run_frame(ctx: &Context, state: &mut BudgetUi, events: Vec<Event>) {
                 views::dashboard::show(ui, state, today());
                 views::bill_dialog::show(&ctx_for_modals, state, today());
                 views::settings_dialog::show(&ctx_for_modals, state, today());
+                views::start_next_dialog::show(&ctx_for_modals, state, today());
             });
     });
     output.textures_delta.clear();
@@ -204,6 +207,14 @@ fn click(ctx: &Context, state: &mut BudgetUi, x: f32, y: f32) {
         ],
     );
     run_frame(ctx, state, Vec::new());
+}
+
+fn center_of(ctx: &Context, id: egui::Id) -> (f32, f32) {
+    let rect = ctx
+        .read_response(id)
+        .expect("widget should exist in the last frame")
+        .rect;
+    (rect.center().x, rect.center().y)
 }
 
 fn key_event(key: Key, pressed: bool) -> Event {
@@ -374,8 +385,8 @@ fn closed_month_navigation_is_read_only_and_back_link_returns() {
     assert_eq!(state.selected_idx, 1);
     assert_eq!(state.data.months.len(), 2);
 
-    // Left chevron → closed November.
-    click(&ctx, &mut state, 484.0, 37.0);
+    // Left chevron → closed November (the centred month group includes Start next month).
+    click(&ctx, &mut state, 414.0, 36.0);
     assert_eq!(state.selected_idx, 0, "left chevron should open November");
 
     let paid_before: Vec<bool> = state.data.months[0].bills.iter().map(|b| b.paid).collect();
@@ -459,4 +470,148 @@ fn delete_confirm_defaults_to_cancel_and_deletes_after_tab() {
         .collect();
     assert_eq!(names, vec!["Electricity", "Internet", "Phone", "Insurance"]);
     assert!(state.needs_save);
+}
+
+#[test]
+fn start_next_month_button_confirms_and_closes_previous_month() {
+    use budgeter::i18n::Lang;
+
+    let (ctx, mut state) = ready_state();
+    let dentist = state.data.alloc_id();
+    state
+        .data
+        .open_month_mut()
+        .add_bill(dentist, "Dentist", 8000, None, false)
+        .unwrap();
+    let lamp = state.data.alloc_id();
+    state
+        .data
+        .open_month_mut()
+        .add_purchase(lamp, "Lamp", 4000, today())
+        .unwrap();
+    run_frame(&ctx, &mut state, Vec::new());
+    let (bx, by) = center_of(&ctx, views::dashboard::start_button_id());
+
+    // Button opens the confirmation, Cancel is focused: Enter keeps December open.
+    click(&ctx, &mut state, bx, by);
+    assert!(
+        state.start_next_open,
+        "Start next month opens the confirmation"
+    );
+    press_key(&ctx, &mut state, Key::Enter);
+    assert!(!state.start_next_open);
+    assert_eq!(state.data.months.len(), 1);
+    assert_eq!(state.data.open_month().key, "2026-12");
+    assert!(!state.needs_save);
+    assert!(state.banners.is_empty());
+
+    // Escape also cancels.
+    click(&ctx, &mut state, bx, by);
+    assert!(state.start_next_open);
+    press_key(&ctx, &mut state, Key::Escape);
+    assert!(!state.start_next_open);
+    assert_eq!(state.data.months.len(), 1);
+    assert!(!state.needs_save);
+    assert!(state.banners.is_empty());
+
+    // Confirm with the keyboard: Cancel is focused, Tab moves to Start, Enter activates.
+    click(&ctx, &mut state, bx, by);
+    press_key(&ctx, &mut state, Key::Tab);
+    press_key(&ctx, &mut state, Key::Enter);
+    assert!(!state.start_next_open);
+    assert_eq!(state.data.months.len(), 2);
+    assert_eq!(state.data.open_month().key, "2027-01");
+    assert_eq!(state.selected_idx, 1);
+    assert!(!state.data.is_open(0), "December is closed");
+    assert!(state.needs_save);
+    assert_eq!(state.banners.len(), 1);
+    assert!(state.banners[0].text.contains("January 2027"));
+
+    // Carry-over rules.
+    let dec = &state.data.months[0];
+    let jan = state.data.open_month();
+    assert_eq!(jan.savings_rate_pct, dec.savings_rate_pct);
+    assert_eq!(jan.bills_target_pct, dec.bills_target_pct);
+    assert_eq!(jan.savings_target_pct, dec.savings_target_pct);
+    let dec_income: Vec<(&str, i64)> = dec
+        .income
+        .iter()
+        .map(|line| (line.label.as_str(), line.amount_cents))
+        .collect();
+    let jan_income: Vec<(&str, i64)> = jan
+        .income
+        .iter()
+        .map(|line| (line.label.as_str(), line.amount_cents))
+        .collect();
+    assert_eq!(jan_income, dec_income);
+    assert!(
+        jan.income
+            .iter()
+            .all(|line| dec.income.iter().all(|d| d.id != line.id))
+    );
+    assert_eq!(jan.bills.len(), 5, "the one-off Dentist bill stays behind");
+    assert!(
+        jan.bills
+            .iter()
+            .all(|bill| bill.repeats && !bill.paid && bill.paid_on.is_none())
+    );
+    assert!(jan.bills.iter().all(|bill| bill.name != "Dentist"));
+    assert!(
+        jan.bills
+            .iter()
+            .all(|bill| dec.bills.iter().all(|d| d.id != bill.id))
+    );
+    assert!(jan.purchases.is_empty());
+    assert_eq!(
+        dec.bills
+            .iter()
+            .filter(|bill| bill.name == "Dentist")
+            .count(),
+        1
+    );
+    state.data.validate().unwrap();
+
+    // Already one month ahead: the button is hidden and clicking its old spot does nothing.
+    run_frame(&ctx, &mut state, Vec::new());
+    run_frame(&ctx, &mut state, Vec::new());
+    assert!(
+        ctx.read_response(views::dashboard::start_button_id())
+            .is_none(),
+        "button hidden once ahead"
+    );
+    click(&ctx, &mut state, bx, by);
+    assert!(!state.start_next_open);
+    assert_eq!(state.data.months.len(), 2);
+
+    // Direct guard refuses a second early month (double activation protection).
+    assert!(!state.start_next_month(today(), Lang::English));
+    assert_eq!(state.data.months.len(), 2);
+
+    // Hidden while viewing a closed month.
+    state.selected_idx = 0;
+    run_frame(&ctx, &mut state, Vec::new());
+    run_frame(&ctx, &mut state, Vec::new());
+    assert!(
+        ctx.read_response(views::dashboard::start_button_id())
+            .is_none()
+    );
+    state.selected_idx = state.open_idx();
+
+    // Automatic rollover: 1 January is a no-op (already open); 1 February rolls January forward.
+    assert!(!state.check_month(NaiveDate::from_ymd_opt(2027, 1, 1).unwrap(), Lang::English));
+    assert_eq!(state.data.months.len(), 2);
+    assert_eq!(state.data.open_month().key, "2027-01");
+    assert!(state.check_month(NaiveDate::from_ymd_opt(2027, 2, 1).unwrap(), Lang::English));
+    assert_eq!(state.data.months.len(), 3);
+    assert_eq!(state.data.open_month().key, "2027-02");
+    assert_eq!(state.selected_idx, 2);
+    assert!(!state.data.is_open(1));
+    assert_eq!(state.data.months[1].key, "2027-01");
+    assert!(
+        state
+            .banners
+            .iter()
+            .any(|b| b.text.contains("February 2027"))
+    );
+    state.data.validate().unwrap();
 }

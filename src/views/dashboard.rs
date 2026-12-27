@@ -5,15 +5,15 @@ use crate::budget::{MonthSummary, TargetState, summarize};
 use crate::format::{format_date_fr, format_money};
 use crate::i18n::{self, Lang};
 use crate::icons::{Icon, paint_icon};
-use crate::lifecycle::due_date;
+use crate::lifecycle::{can_start_next_month, due_date, next_month_key};
 use crate::model::Bill;
 use crate::theme::{display, medium, palette, semibold, ui_font};
 use crate::views::bill_dialog::{self, BillDialog, DeleteBill};
 use crate::views::check_card;
 use crate::views::settings_dialog::{self, SettingsDraft};
 use crate::widgets::{
-    BannerKind, ButtonKind, Card, PillKind, banner, button_with_icon, check_circle, chip,
-    icon_button, money_field, percent_field, pill, reset_field, split_bar, text_field,
+    BannerKind, ButtonKind, Card, PillKind, banner, button_with_icon, button_with_id, check_circle,
+    chip, icon_button, money_field, percent_field, pill, reset_field, split_bar, text_field,
 };
 use chrono::NaiveDate;
 use eframe::egui::{
@@ -22,6 +22,11 @@ use eframe::egui::{
 };
 
 pub const INCOME_LABEL_ERROR: &str = "err.income_label";
+
+/// Stable id for the top-bar "Start next month" button (also used by UI tests).
+pub fn start_button_id() -> Id {
+    Id::unique("start_next_button")
+}
 
 /// Trim an income label and require 1–40 characters. The error is a
 /// translation key, rendered by the caller in the current language.
@@ -46,7 +51,7 @@ pub fn show(ui: &mut Ui, state: &mut BudgetUi, today: NaiveDate) {
         ui.memory_mut(|m| m.data.insert_temp(month_marker, state.selected_idx));
     }
 
-    top_bar(ui, state);
+    top_bar(ui, state, today);
 
     ScrollArea::vertical()
         .auto_shrink([false, false])
@@ -72,7 +77,7 @@ pub fn show(ui: &mut Ui, state: &mut BudgetUi, today: NaiveDate) {
         });
 }
 
-fn top_bar(ui: &mut Ui, state: &mut BudgetUi) {
+fn top_bar(ui: &mut Ui, state: &mut BudgetUi, today: NaiveDate) {
     let lang = state.data.settings.language;
     let mut open_settings = false;
     let bar = Frame::NONE
@@ -88,6 +93,32 @@ fn top_bar(ui: &mut Ui, state: &mut BudgetUi) {
             let is_closed = !state.data.is_open(idx);
             let has_prev = idx > 0;
             let has_next = idx + 1 < month_count;
+            let show_start_next = !is_closed && can_start_next_month(&state.data, today);
+            let start_label = i18n::t(lang, "month.start_next");
+            let start_width = if show_start_next {
+                (ui.painter()
+                    .layout_no_wrap(start_label.to_string(), medium(14.0), palette().ink)
+                    .size()
+                    .x
+                    + 32.0)
+                    .max(48.0)
+            } else {
+                0.0
+            };
+            let start_tooltip = if show_start_next {
+                let open_key = &state.data.open_month().key;
+                let current_label = i18n::month_label(lang, open_key);
+                let next_label = next_month_key(open_key)
+                    .map(|key| i18n::month_label(lang, &key))
+                    .unwrap_or_default();
+                i18n::tf(
+                    lang,
+                    "month.start_next_tooltip",
+                    &[("current", &current_label), ("next", &next_label)],
+                )
+            } else {
+                String::new()
+            };
 
             let gap = 8.0;
             let button_size = 34.0;
@@ -110,7 +141,12 @@ fn top_bar(ui: &mut Ui, state: &mut BudgetUi) {
                 + label_width
                 + if is_closed { gap + closed_width } else { 0.0 }
                 + gap
-                + button_size;
+                + button_size
+                + if show_start_next {
+                    gap + start_width
+                } else {
+                    0.0
+                };
             let nav_rect = egui::Rect::from_center_size(
                 egui::pos2(rect.center().x, rect.center().y),
                 vec2(nav_width, rect.height()),
@@ -133,6 +169,7 @@ fn top_bar(ui: &mut Ui, state: &mut BudgetUi) {
 
             let mut go_prev = false;
             let mut go_next = false;
+            let mut open_start_next = false;
             ui.scope_builder(
                 UiBuilder::new()
                     .max_rect(nav_rect)
@@ -169,6 +206,21 @@ fn top_bar(ui: &mut Ui, state: &mut BudgetUi) {
                     if is_closed {
                         pill(ui, closed_text, PillKind::Neutral);
                     }
+                    if show_start_next {
+                        let response = button_with_id(
+                            ui,
+                            start_button_id(),
+                            start_label,
+                            ButtonKind::Soft,
+                            true,
+                        );
+                        if response.clicked() {
+                            open_start_next = true;
+                        }
+                        if !start_tooltip.is_empty() {
+                            let _ = response.on_hover_text(&start_tooltip);
+                        }
+                    }
                 },
             );
 
@@ -177,6 +229,9 @@ fn top_bar(ui: &mut Ui, state: &mut BudgetUi) {
             }
             if go_next && has_next {
                 state.selected_idx = idx + 1;
+            }
+            if open_start_next {
+                state.start_next_open = true;
             }
 
             let settings_rect = egui::Rect::from_min_max(
