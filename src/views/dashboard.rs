@@ -8,6 +8,7 @@ use crate::lifecycle::{due_date, format_month_label};
 use crate::model::Bill;
 use crate::theme::{PALETTE, display, medium, semibold, ui_font};
 use crate::views::bill_dialog::{self, BillDialog, DeleteBill};
+use crate::views::check_card;
 use crate::views::settings_dialog::{self, SettingsDraft};
 use crate::widgets::{
     BannerKind, ButtonKind, Card, PillKind, banner, button_with_icon, check_circle, icon_button,
@@ -33,6 +34,16 @@ pub fn commit_income_label(raw: &str) -> Result<String, &'static str> {
 }
 
 pub fn show(ui: &mut Ui, state: &mut BudgetUi, today: NaiveDate) {
+    // Moving to another month discards whatever was typed in the check card.
+    let month_marker = Id::unique("dashboard_selected_month");
+    let previous = ui.memory(|m| m.data.get_temp::<usize>(month_marker));
+    if previous != Some(state.selected_idx) {
+        state.check_label.clear();
+        state.check_amount_cents = 0;
+        reset_field(ui.ctx(), check_card::amount_field_id());
+        ui.memory_mut(|m| m.data.insert_temp(month_marker, state.selected_idx));
+    }
+
     top_bar(ui, state);
 
     ScrollArea::vertical()
@@ -265,11 +276,15 @@ fn columns(ui: &mut Ui, state: &mut BudgetUi, today: NaiveDate) {
             ui.add_space(20.0);
             bills_card(ui, state, idx, &summary, &symbol, is_open, today);
             ui.add_space(20.0);
-            purchases_card(ui, state, idx, &summary, &symbol, is_open);
+            check_card::show_purchases(ui, state, idx, &summary, &symbol, is_open);
         });
         ui.add_space(gutter);
         ui.allocate_ui_with_layout(vec2(right_width, 0.0), Layout::top_down(Align::Min), |ui| {
             hero_card(ui, state, idx, &summary, &symbol, is_open, today);
+            if is_open {
+                ui.add_space(20.0);
+                check_card::show_check(ui, state, today);
+            }
         });
     });
 }
@@ -748,60 +763,6 @@ fn bills_card(
             state.bill_dialog = Some(dialog);
         }
     }
-}
-
-fn purchases_card(
-    ui: &mut Ui,
-    state: &BudgetUi,
-    idx: usize,
-    summary: &MonthSummary,
-    symbol: &str,
-    _is_open: bool,
-) {
-    let month = &state.data.months[idx];
-    Card::new().show(ui, |ui| {
-        kicker(ui, "RECORDED PURCHASES");
-        ui.add_space(10.0);
-        if month.purchases.is_empty() {
-            empty_panel(
-                ui,
-                "Nothing recorded yet.",
-                "When you buy something, record it here to keep the free number honest.",
-            );
-        } else {
-            for (index, purchase) in month.purchases.iter().enumerate() {
-                if index > 0 {
-                    ui.add_space(6.0);
-                }
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.label(
-                            RichText::new(&purchase.label)
-                                .font(semibold(14.5))
-                                .color(PALETTE.ink),
-                        );
-                        ui.label(
-                            RichText::new(format_date_fr(purchase.added_on))
-                                .font(ui_font(12.5))
-                                .color(PALETTE.muted),
-                        );
-                    });
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(format_money(purchase.amount_cents, symbol))
-                                .font(semibold(15.5))
-                                .color(PALETTE.ink),
-                        );
-                    });
-                });
-            }
-            ui.add_space(12.0);
-            hairline(ui);
-            ui.add_space(10.0);
-            total_row(ui, "Recorded total", summary.purchases_total, symbol, true);
-        }
-    });
 }
 
 fn pct_text(share: Option<u64>) -> String {

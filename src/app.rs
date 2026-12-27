@@ -1,7 +1,7 @@
 //! Application shell: startup, recovery screen, month tick and save loop.
 
 use crate::lifecycle::{MonthChange, ensure_open_month, format_month_label};
-use crate::model::BudgetData;
+use crate::model::{BudgetData, Cents};
 use crate::storage::{self, LoadNotice, LoadOutcome};
 use crate::theme::{PALETTE, apply_theme, display, install_fonts, medium, semibold, ui_font};
 use crate::views;
@@ -33,6 +33,8 @@ pub struct BudgetUi {
     pub settings_dialog: Option<SettingsDraft>,
     pub bill_dialog: Option<BillDialog>,
     pub delete_bill: Option<DeleteBill>,
+    pub check_label: String,
+    pub check_amount_cents: Cents,
 }
 
 impl BudgetUi {
@@ -65,6 +67,8 @@ impl BudgetUi {
                 self.settings_dialog = None;
                 self.bill_dialog = None;
                 self.delete_bill = None;
+                self.check_label.clear();
+                self.check_amount_cents = 0;
                 true
             }
             MonthChange::Initialized | MonthChange::None => false,
@@ -109,6 +113,8 @@ impl BudgeterApp {
                     settings_dialog: None,
                     bill_dialog: None,
                     delete_bill: None,
+                    check_label: String::new(),
+                    check_amount_cents: 0,
                 }))
             }
             LoadOutcome::Loaded { data, notice } => {
@@ -124,6 +130,8 @@ impl BudgeterApp {
                     settings_dialog: None,
                     bill_dialog: None,
                     delete_bill: None,
+                    check_label: String::new(),
+                    check_amount_cents: 0,
                 };
                 if notice == Some(LoadNotice::RecoveredFromBackup) {
                     state.banners.push(Banner {

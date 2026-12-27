@@ -15,7 +15,10 @@ use eframe::egui::{
 use std::path::PathBuf;
 use std::time::Instant;
 
-const SCREEN: [f32; 2] = [1180.0, 820.0];
+// Taller than the real default window so the check card's Record button is
+// inside the viewport without scrolling; the top-anchored layout coordinates
+// used by the tests are unchanged.
+const SCREEN: [f32; 2] = [1180.0, 1100.0];
 
 fn today() -> NaiveDate {
     NaiveDate::from_ymd_opt(2026, 12, 27).unwrap()
@@ -65,6 +68,8 @@ fn demo_ui() -> BudgetUi {
         settings_dialog: None,
         bill_dialog: None,
         delete_bill: None,
+        check_label: String::new(),
+        check_amount_cents: 0,
     }
 }
 
@@ -224,6 +229,50 @@ fn invalid_due_day_keeps_the_dialog_open_and_adds_nothing() {
     let bill = state.data.open_month().bills.last().unwrap();
     assert_eq!(bill.name, "Dentist");
     assert_eq!(bill.due_day, Some(12));
+}
+
+#[test]
+fn record_purchase_button_adds_purchase_and_clears_the_form() {
+    let (ctx, mut state) = ready_state();
+    state.check_label = "Dishwasher".to_string();
+    state.check_amount_cents = 52000;
+    for _ in 0..3 {
+        run_frame(&ctx, &mut state, Vec::new());
+    }
+
+    click(&ctx, &mut state, 1045.0, 830.0);
+
+    assert_eq!(
+        state.data.open_month().purchases.len(),
+        1,
+        "clicking Record purchase should add the purchase"
+    );
+    let purchase = &state.data.open_month().purchases[0];
+    assert_eq!(purchase.label, "Dishwasher");
+    assert_eq!(purchase.amount_cents, 52000);
+    assert_eq!(purchase.added_on, today());
+    assert!(state.check_label.is_empty());
+    assert_eq!(state.check_amount_cents, 0);
+    assert_eq!(summarize(state.data.open_month()).free_remaining, 25700);
+    assert!(state.needs_save);
+}
+
+#[test]
+fn record_purchase_from_a_no_verdict_with_blank_label_uses_purchase() {
+    let (ctx, mut state) = ready_state();
+    state.check_label = "   ".to_string();
+    state.check_amount_cents = 90000; // 900,00 € against 777,00 € free -> No
+    for _ in 0..3 {
+        run_frame(&ctx, &mut state, Vec::new());
+    }
+
+    click(&ctx, &mut state, 1045.0, 830.0);
+
+    let purchases = &state.data.open_month().purchases;
+    assert_eq!(purchases.len(), 1);
+    assert_eq!(purchases[0].label, "Purchase");
+    assert_eq!(purchases[0].amount_cents, 90000);
+    assert_eq!(summarize(state.data.open_month()).free_remaining, -12300);
 }
 
 #[test]
