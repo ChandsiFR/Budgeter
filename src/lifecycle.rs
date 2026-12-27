@@ -98,6 +98,80 @@ pub enum MonthChange {
     RolledOver { new_key: String },
 }
 
+/// Build the month that follows the latest one. It carries over income lines
+/// (same labels and amounts), repeating bills (reset to unpaid), the savings
+/// rate and the targets; one-off bills and purchases stay behind.
+fn build_rolled_month(data: &mut BudgetData, new_key: String) -> Month {
+    let previous = data
+        .months
+        .last()
+        .cloned()
+        .expect("rollover requires an existing month");
+    let mut month = Month {
+        key: new_key,
+        income: Vec::with_capacity(previous.income.len()),
+        bills: Vec::new(),
+        purchases: Vec::new(),
+        savings_rate_pct: previous.savings_rate_pct,
+        bills_target_pct: previous.bills_target_pct,
+        savings_target_pct: previous.savings_target_pct,
+    };
+
+    for line in &previous.income {
+        month.income.push(IncomeLine {
+            id: data.alloc_id(),
+            label: line.label.clone(),
+            amount_cents: line.amount_cents,
+        });
+    }
+    for bill in previous.bills.iter().filter(|bill| bill.repeats) {
+        month.bills.push(Bill {
+            id: data.alloc_id(),
+            name: bill.name.clone(),
+            amount_cents: bill.amount_cents,
+            due_day: bill.due_day,
+            repeats: true,
+            paid: false,
+            paid_on: None,
+        });
+    }
+    month
+}
+
+/// The `YYYY-MM` key of the month after `key`; `None` for invalid keys or
+/// after December 9999.
+pub fn next_month_key(key: &str) -> Option<String> {
+    let (year, month) = parse_month_key(key)?;
+    if month == 12 {
+        if year >= 9999 {
+            return None;
+        }
+        Some(format_month_key(year + 1, 1))
+    } else {
+        Some(format_month_key(year, month + 1))
+    }
+}
+
+/// True only while the latest (open) month is the real local calendar month,
+/// i.e. it is safe to close it early and open the following month.
+pub fn can_start_next_month(data: &BudgetData, today: NaiveDate) -> bool {
+    data.months
+        .last()
+        .is_some_and(|month| month.key == current_month_key(today))
+}
+
+/// Close the latest month early and append the following calendar month using
+/// the same carry-over rules as automatic rollover. Callers must check
+/// `can_start_next_month` first; returns the new key, or `None` (no change)
+/// if there is no month or the key would pass December 9999.
+pub fn start_next_month(data: &mut BudgetData) -> Option<String> {
+    let latest_key = data.months.last()?.key.clone();
+    let new_key = next_month_key(&latest_key)?;
+    let month = build_rolled_month(data, new_key.clone());
+    data.months.push(month);
+    Some(new_key)
+}
+
 /// Keep the latest budget month in step with the local calendar month.
 ///
 /// First run creates the current month with defaults. A later month rolls the
@@ -140,37 +214,7 @@ pub fn ensure_open_month(data: &mut BudgetData, today: NaiveDate) -> MonthChange
         return MonthChange::None;
     }
 
-    // Snapshot the source before mutating `data.months`.
-    let previous = latest.clone();
-    let mut month = Month {
-        key: today_key.clone(),
-        income: Vec::with_capacity(previous.income.len()),
-        bills: Vec::new(),
-        purchases: Vec::new(),
-        savings_rate_pct: previous.savings_rate_pct,
-        bills_target_pct: previous.bills_target_pct,
-        savings_target_pct: previous.savings_target_pct,
-    };
-
-    for line in &previous.income {
-        month.income.push(IncomeLine {
-            id: data.alloc_id(),
-            label: line.label.clone(),
-            amount_cents: line.amount_cents,
-        });
-    }
-    for bill in previous.bills.iter().filter(|bill| bill.repeats) {
-        month.bills.push(Bill {
-            id: data.alloc_id(),
-            name: bill.name.clone(),
-            amount_cents: bill.amount_cents,
-            due_day: bill.due_day,
-            repeats: true,
-            paid: false,
-            paid_on: None,
-        });
-    }
-
+    let month = build_rolled_month(data, today_key.clone());
     data.months.push(month);
     MonthChange::RolledOver { new_key: today_key }
 }
@@ -421,6 +465,177 @@ mod tests {
             ensure_open_month(&mut data, date(2027, 3, 20)),
             MonthChange::None
         );
+        assert_eq!(data, before);
+    }
+
+    #[test]
+    fn next_month_key_handles_rollover_and_upper_bound() {
+        assert_eq!(next_month_key("2026-01").as_deref(), Some("2026-02"));
+        assert_eq!(next_month_key("2026-11").as_deref(), Some("2026-12"));
+        assert_eq!(next_month_key("2026-12").as_deref(), Some("2027-01"));
+        assert_eq!(next_month_key("2027-12").as_deref(), Some("2028-01"));
+        assert_eq!(next_month_key("9999-12"), None);
+        assert_eq!(next_month_key("bad"), None);
+        assert_eq!(next_month_key("2026-13"), None);
+    }
+
+    #[test]
+    fn can_start_next_month_only_while_open_month_is_the_calendar_month() {
+        let mut data = fresh_at(date(2026, 12, 27));
+        assert!(can_start_next_month(&data, date(2026, 12, 27)));
+        assert!(can_start_next_month(&data, date(2026, 12, 1)));
+        assert!(!can_start_next_month(&data, date(2027, 1, 1)));
+        assert_eq!(start_next_month(&mut data).as_deref(), Some("2027-01"));
+        assert!(!can_start_next_month(&data, date(2026, 12, 31)));
+        assert!(can_start_next_month(&data, date(2027, 1, 1)));
+        assert!(can_start_next_month(&data, date(2027, 1, 31)));
+        assert!(!can_start_next_month(&data, date(2027, 2, 1)));
+        let behind = fresh_at(date(2026, 11, 30));
+        assert!(!can_start_next_month(&behind, date(2026, 12, 1)));
+    }
+
+    #[test]
+    fn start_next_month_copies_carry_over_and_closes_previous() {
+        let mut data = fresh_at(date(2026, 12, 10));
+        let state_help_id = data.open_month().income[1].id;
+        data.open_month_mut().remove_income(state_help_id).unwrap();
+        let salary_id = data.open_month().income[0].id;
+        data.open_month_mut()
+            .set_income_amount(salary_id, 190000)
+            .unwrap();
+        let other_id = data.alloc_id();
+        data.open_month_mut()
+            .add_income(other_id, "Other income")
+            .unwrap();
+        data.open_month_mut()
+            .set_income_amount(other_id, 2500)
+            .unwrap();
+
+        let rent_id = data.alloc_id();
+        data.open_month_mut()
+            .add_bill(rent_id, "Rent", 65000, Some(1), true)
+            .unwrap();
+        data.open_month_mut()
+            .set_bill_paid(rent_id, true, date(2026, 12, 3))
+            .unwrap();
+        let power_id = data.alloc_id();
+        data.open_month_mut()
+            .add_bill(power_id, "Electricity", 7000, Some(5), true)
+            .unwrap();
+        let dentist_id = data.alloc_id();
+        data.open_month_mut()
+            .add_bill(dentist_id, "Dentist", 8000, None, false)
+            .unwrap();
+        let purchase_id = data.alloc_id();
+        data.open_month_mut()
+            .add_purchase(purchase_id, "Lamp", 4000, date(2026, 12, 10))
+            .unwrap();
+        data.open_month_mut().set_savings_rate(15).unwrap();
+        data.open_month_mut().set_targets(40, 25).unwrap();
+        let dec_before = data.open_month().clone();
+
+        assert_eq!(start_next_month(&mut data).as_deref(), Some("2027-01"));
+        assert_eq!(data.months.len(), 2);
+        assert_eq!(data.months[0], dec_before);
+        assert!(!data.is_open(0));
+        assert!(data.is_open(1));
+
+        let jan = data.open_month();
+        assert_eq!(jan.key, "2027-01");
+        let income: Vec<(&str, i64)> = jan
+            .income
+            .iter()
+            .map(|line| (line.label.as_str(), line.amount_cents))
+            .collect();
+        assert_eq!(income, vec![("Salary", 190000), ("Other income", 2500)]);
+        assert!(
+            jan.income
+                .iter()
+                .all(|line| line.id != salary_id && line.id != other_id)
+        );
+        let bills: Vec<(&str, i64, Option<u8>, bool)> = jan
+            .bills
+            .iter()
+            .map(|bill| {
+                (
+                    bill.name.as_str(),
+                    bill.amount_cents,
+                    bill.due_day,
+                    bill.repeats,
+                )
+            })
+            .collect();
+        assert_eq!(
+            bills,
+            vec![
+                ("Rent", 65000, Some(1), true),
+                ("Electricity", 7000, Some(5), true)
+            ]
+        );
+        assert!(
+            jan.bills
+                .iter()
+                .all(|bill| !bill.paid && bill.paid_on.is_none())
+        );
+        assert!(
+            jan.bills
+                .iter()
+                .all(|bill| bill.id != rent_id && bill.id != power_id)
+        );
+        assert!(jan.bills.iter().all(|bill| bill.name != "Dentist"));
+        assert!(jan.purchases.is_empty());
+        assert_eq!(jan.savings_rate_pct, 15);
+        assert_eq!(jan.bills_target_pct, 40);
+        assert_eq!(jan.savings_target_pct, 25);
+        data.validate().expect("started month keeps the data valid");
+    }
+
+    #[test]
+    fn automatic_rollover_after_early_start_is_noop_then_rolls_on_time() {
+        let mut data = fresh_at(date(2026, 12, 27));
+        assert_eq!(start_next_month(&mut data).as_deref(), Some("2027-01"));
+        let jan = data.open_month().clone();
+
+        // Still December: reopening the app must not add or change anything.
+        assert_eq!(
+            ensure_open_month(&mut data, date(2026, 12, 28)),
+            MonthChange::None
+        );
+        assert_eq!(data.months.len(), 2);
+        assert_eq!(data.months[1], jan);
+
+        // 1 January: already open, nothing changes.
+        assert_eq!(
+            ensure_open_month(&mut data, date(2027, 1, 1)),
+            MonthChange::None
+        );
+        assert_eq!(
+            ensure_open_month(&mut data, date(2027, 1, 31)),
+            MonthChange::None
+        );
+        assert_eq!(data.months.len(), 2);
+        assert_eq!(data.months[1], jan);
+
+        // 1 February: normal automatic rollover out of January.
+        assert_eq!(
+            ensure_open_month(&mut data, date(2027, 2, 1)),
+            MonthChange::RolledOver {
+                new_key: "2027-02".to_string()
+            }
+        );
+        assert_eq!(data.months.len(), 3);
+        assert_eq!(data.months[0].key, "2026-12");
+        assert_eq!(data.months[1], jan, "January stays unchanged");
+        assert!(!data.is_open(1));
+        assert!(data.is_open(2));
+        data.validate().expect("rollover keeps the data valid");
+    }
+
+    #[test]
+    fn start_next_month_refuses_beyond_year_9999() {
+        let mut data = fresh_at(date(9999, 12, 15));
+        let before = data.clone();
+        assert_eq!(start_next_month(&mut data), None);
         assert_eq!(data, before);
     }
 }
