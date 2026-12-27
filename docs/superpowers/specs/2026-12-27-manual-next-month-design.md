@@ -1,7 +1,7 @@
 # Budgeter - Start next month early (short design)
 
 **Date:** 27/12/2026
-**Status:** Draft for approval
+**Status:** Approved
 **Size:** Small change
 
 ## Intent and why
