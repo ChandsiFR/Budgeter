@@ -73,6 +73,87 @@ fn demo_ui() -> BudgetUi {
     }
 }
 
+/// Two months: closed November (with a one-off bill and a purchase) and the
+/// open December demo. Starts on the open month.
+fn history_ui() -> BudgetUi {
+    let previous_day = NaiveDate::from_ymd_opt(2026, 11, 1).unwrap();
+    let mut data = BudgetData::new_empty();
+    ensure_open_month(&mut data, previous_day);
+    {
+        let month = data.open_month_mut();
+        let salary_id = month.income[0].id;
+        let help_id = month.income[1].id;
+        month.set_income_amount(salary_id, 180000).unwrap();
+        month.set_income_amount(help_id, 14000).unwrap();
+    }
+    let ids: Vec<u64> = (0..3).map(|_| data.alloc_id()).collect();
+    {
+        let month = data.open_month_mut();
+        month
+            .add_bill(ids[0], "Rent", 65000, Some(1), true)
+            .unwrap();
+        month
+            .add_bill(ids[1], "Electricity", 7000, Some(5), true)
+            .unwrap();
+        month
+            .add_bill(ids[2], "Dentist", 8000, None, false)
+            .unwrap();
+        month.set_bill_paid(ids[0], true, previous_day).unwrap();
+    }
+    let purchase_id = data.alloc_id();
+    data.open_month_mut()
+        .add_purchase(purchase_id, "Groceries", 12000, previous_day)
+        .unwrap();
+
+    assert!(matches!(
+        ensure_open_month(&mut data, today()),
+        budgeter::lifecycle::MonthChange::RolledOver { .. }
+    ));
+    {
+        let month = data.open_month_mut();
+        let salary_id = month.income[0].id;
+        let help_id = month.income[1].id;
+        month.set_income_amount(salary_id, 185000).unwrap();
+        month.set_income_amount(help_id, 14000).unwrap();
+    }
+    let ids: Vec<u64> = (0..3).map(|_| data.alloc_id()).collect();
+    {
+        let month = data.open_month_mut();
+        month
+            .add_bill(ids[0], "Internet", 3500, Some(12), true)
+            .unwrap();
+        month
+            .add_bill(ids[1], "Phone", 1500, Some(18), true)
+            .unwrap();
+        month
+            .add_bill(ids[2], "Insurance", 4500, Some(28), true)
+            .unwrap();
+    }
+    BudgetUi {
+        data,
+        selected_idx: 1,
+        storage_path: PathBuf::from("unused.json"),
+        needs_save: false,
+        save_error: None,
+        banners: Vec::new(),
+        last_month_check: Instant::now(),
+        settings_dialog: None,
+        bill_dialog: None,
+        delete_bill: None,
+        check_label: String::new(),
+        check_amount_cents: 0,
+    }
+}
+
+fn ready_history_state() -> (Context, BudgetUi) {
+    let ctx = setup();
+    let mut state = history_ui();
+    for _ in 0..3 {
+        run_frame(&ctx, &mut state, Vec::new());
+    }
+    (ctx, state)
+}
+
 fn run_frame(ctx: &Context, state: &mut BudgetUi, events: Vec<Event>) {
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(SCREEN[0], SCREEN[1]))),
@@ -273,6 +354,33 @@ fn record_purchase_from_a_no_verdict_with_blank_label_uses_purchase() {
     assert_eq!(purchases[0].label, "Purchase");
     assert_eq!(purchases[0].amount_cents, 90000);
     assert_eq!(summarize(state.data.open_month()).free_remaining, -12300);
+}
+
+#[test]
+fn closed_month_navigation_is_read_only_and_back_link_returns() {
+    let (ctx, mut state) = ready_history_state();
+    assert_eq!(state.selected_idx, 1);
+    assert_eq!(state.data.months.len(), 2);
+
+    // Left chevron → closed November.
+    click(&ctx, &mut state, 484.0, 37.0);
+    assert_eq!(state.selected_idx, 0, "left chevron should open November");
+
+    let paid_before: Vec<bool> = state.data.months[0].bills.iter().map(|b| b.paid).collect();
+    let grocer_before = state.data.months[0].purchases.clone();
+
+    // Controls from the open month must do nothing here.
+    click(&ctx, &mut state, 563.0, 426.0);
+    assert!(state.bill_dialog.is_none(), "closed month has no Add bill");
+    click(&ctx, &mut state, 82.0, 482.0);
+    let paid_after: Vec<bool> = state.data.months[0].bills.iter().map(|b| b.paid).collect();
+    assert_eq!(paid_before, paid_after, "check circles are read-only");
+    click(&ctx, &mut state, 1045.0, 830.0);
+    assert_eq!(state.data.months[0].purchases, grocer_before);
+
+    // "Back to December 2026" link in the closed-month notice.
+    click(&ctx, &mut state, 1055.0, 112.0);
+    assert_eq!(state.selected_idx, 1, "back link should return to December");
 }
 
 #[test]

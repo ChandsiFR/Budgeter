@@ -1,0 +1,107 @@
+# Budgeter
+
+A small, fast, local-first Windows desktop app for one person who wants a straight answer to two questions:
+
+1. **At the start of the month:** after my salary, state help and recurring bills, how much can I freely spend?
+2. **Before buying something:** can I pay for this — and what would I have left?
+
+Built in Rust with [`eframe`/`egui`](https://github.com/emilk/egui), with a hand-built warm interface (Instrument Serif + Barlow), no browser engine, no account and no network access.
+
+## Quick start
+
+Run the release build:
+
+```powershell
+dist\Budgeter.exe
+```
+
+`dist\Budgeter.exe` is a copy of `target\release\budgeter.exe`; either works. The app opens on the current calendar month. The release build shows no console window.
+
+## Your data
+
+- Saved automatically after every change to `%APPDATA%\Budgeter\budget.json` (for example `C:\Users\<you>\AppData\Roaming\Budgeter\budget.json`).
+- `budget.json.bak` holds the previous good save. Saves are atomic (write temp file, flush, rename).
+- If the main file is missing or damaged and a valid backup exists, Budgeter restores the backup and tells you. If neither copy can be read, it shows a recovery screen with the file path and buttons to open the data folder or quit — it never overwrites unreadable files or silently starts empty. Files saved by a newer version are refused untouched.
+- No telemetry, no network calls, no auto-update.
+
+## What it does
+
+- **Money in** — editable income lines (`Salary`, `State help`, extras), added and removed in place. Totals update as you type.
+- **Bills** — add, edit and delete monthly bills, mark them paid when they happen, and mark whether each bill repeats every month or exists only in this month. A due day is optional (1–31, clamped to the month's length, e.g. day 31 in February shows the 28th/29th).
+- **Savings rate** — a percentage of income set aside each month (editable with − / + or by typing). Default 20%.
+- **Your split** — a live visual split of income into bills, savings, recorded purchases and free money, with each bill's share of income.
+- **Guide targets** — bills target (default at or under 50% of income) and savings target (default 20%), editable in Settings. Changing them applies to the open month and future months; past months keep their own copy. This is a deliberately simple starting point, not a strict 50/30/20 calculator.
+- **Can I pay this?** — type an amount and get a live Yes/No verdict with what remains or how much you are short. No button to press. “Record purchase” keeps the free number honest after you buy; recorded purchases can be removed again.
+- **Months** — only the latest calendar month is open and editable. When a new month starts, Budgeter creates it from your income lines as they stand, your repeating bills (reset to unpaid), your savings rate and your targets. One-off bills and recorded purchases stay behind. Earlier months are read-only snapshots with their own closed-month notice and a link back to the current month.
+- **Settings** — currency symbol (1–3 characters, default `€`) and guide targets, plus the path to your data file.
+
+Dates are always shown as **DD/MM/YYYY** (e.g. `05/12/2026`). Amounts use French-style formatting (`1 850,50 €`). The interface text is English.
+
+## How the maths works
+
+```
+income          = sum of income lines
+bills           = sum of all bills for the month (paid or not)
+savings         = round_half_up(income × savings rate % / 100)
+free before     = income − bills − savings
+free remaining  = free before − recorded purchases
+```
+
+- Marking a bill paid only tracks what is still to go out; it never changes free-to-spend.
+- “Can I pay this?” checks the amount against **free remaining** and never touches savings:
+  - amount ≤ free remaining → Yes, with what is left afterwards;
+  - amount > free remaining → No, with the shortfall (and whether the month was already over before this purchase).
+- Guide status compares whole-percent shares with your targets: bills are “within target” when their rounded share is at or under the bills target; savings are “on target” when their rounded share is at or above the savings target. Otherwise you get a gentle “N pts over/below target” pill.
+- Money is stored as integer cents everywhere; totals use integer maths; no floating point is involved in money.
+
+## Not included (yet)
+
+- The “paste a shop link and calculate fees” feature. It is parked for later: it depends on shops exposing price and payment terms in a form that can be read reliably, so when revisited it will likely confirm the price and let you enter/confirm the fee plan.
+- Bank connections, statement imports, multi-user/cloud sync, mobile, macOS/Linux packaging, non-monthly bill intervals, planning future months, dark theme, languages other than English.
+
+## Development
+
+Requirements: Rust stable (MSVC toolchain; developed with 1.99.1, crate requires 1.95+), Windows 10/11 x64.
+
+```powershell
+cargo test                               # unit tests + headless UI-flow tests
+cargo run                                # debug run
+cargo run --release                      # release run
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+cargo build --release                    # target\release\budgeter.exe
+```
+
+Tests cover money/percent/date parsing and formatting, model validation and invariants, budget maths and rounding, month rollover and due-date clamping, atomic storage with backup/refusal/recovery cases, split-bar widths, bill-due parsing, the check-card verdict/copy rules, and headless egui flows (add bill via keyboard, due-day error handling, paid toggle, edit/Esc, delete confirmation defaulting to Cancel, recording purchases from Yes and No, closed-month read-only navigation).
+
+### Dev tools
+
+- `cargo run --example gallery` — the visual style guide (palette, fonts, widgets, modals).
+- `cargo run --example seed_demo -- <output-path>` — writes the standard demo month to a temp file. Add `--with-history` for a closed previous month plus the current month.
+- `BUDGETER_DATA=<path>` overrides where the app reads/writes for development and QA. Use a temp path (for example under `%LOCALAPPDATA%\Temp\opencode\...`); never point QA at the real `%APPDATA%\Budgeter\budget.json`.
+
+Example:
+
+```powershell
+cargo run --example seed_demo -- "$env:LOCALAPPDATA\Temp\opencode\budgeter-demo\budget.json" --with-history
+$env:BUDGETER_DATA = "$env:LOCALAPPDATA\Temp\opencode\budgeter-demo\budget.json"
+cargo run --release
+```
+
+### Project layout
+
+- `src/model.rs`, `budget.rs`, `lifecycle.rs`, `format.rs`, `storage.rs` — pure domain, formatting and persistence (no UI).
+- `src/theme.rs`, `icons.rs`, `widgets.rs` — custom look and hand-built controls.
+- `src/app.rs`, `src/views/*` — shell, dashboard, settings, bill dialogs and purchase check.
+- `examples/` — style gallery and demo seeder.
+- `tests/ui_flow.rs` — headless egui UI-flow smoke tests.
+- `docs/superpowers/specs/` and `docs/superpowers/plans/` — approved design and implementation plan.
+
+## Fonts and licences
+
+Bundled in `assets/fonts/` under the SIL Open Font License 1.1, fetched from the Google Fonts repository:
+
+- **Instrument Serif** Regular (`OFL-InstrumentSerif.txt`)
+- **Barlow** Regular, Medium, SemiBold, Bold (`OFL-Barlow.txt`)
+
+The fonts are embedded in the executable via `include_bytes!`; no font download happens at runtime.
