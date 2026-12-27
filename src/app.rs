@@ -5,6 +5,7 @@ use crate::model::BudgetData;
 use crate::storage::{self, LoadNotice, LoadOutcome};
 use crate::theme::{PALETTE, apply_theme, display, install_fonts, medium, semibold, ui_font};
 use crate::views;
+use crate::views::settings_dialog::SettingsDraft;
 use crate::widgets::{BannerKind, ButtonKind, Card, button};
 use chrono::{Local, NaiveDate};
 use eframe::egui::{
@@ -28,6 +29,7 @@ pub struct BudgetUi {
     pub save_error: Option<String>,
     pub banners: Vec<Banner>,
     pub last_month_check: Instant,
+    pub settings_dialog: Option<SettingsDraft>,
 }
 
 impl BudgetUi {
@@ -57,6 +59,7 @@ impl BudgetUi {
                     ),
                 });
                 self.needs_save = true;
+                self.settings_dialog = None;
                 true
             }
             MonthChange::Initialized | MonthChange::None => false,
@@ -98,6 +101,7 @@ impl BudgeterApp {
                     save_error: None,
                     banners: Vec::new(),
                     last_month_check: Instant::now(),
+                    settings_dialog: None,
                 }))
             }
             LoadOutcome::Loaded { data, notice } => {
@@ -110,6 +114,7 @@ impl BudgeterApp {
                     save_error: None,
                     banners: Vec::new(),
                     last_month_check: Instant::now(),
+                    settings_dialog: None,
                 };
                 if notice == Some(LoadNotice::RecoveredFromBackup) {
                     state.banners.push(Banner {
@@ -259,6 +264,8 @@ impl eframe::App for BudgeterApp {
                     }
 
                     views::dashboard::show(ui, state, today);
+                    let ctx = ui.ctx().clone();
+                    views::settings_dialog::show(&ctx, state, today);
 
                     if state.needs_save {
                         match storage::save(&state.storage_path, &state.data) {

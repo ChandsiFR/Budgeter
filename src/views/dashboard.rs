@@ -7,16 +7,29 @@ use crate::icons::{Icon, paint_icon};
 use crate::lifecycle::{due_date, format_month_label};
 use crate::model::{Bill, Month};
 use crate::theme::{PALETTE, display, medium, semibold, ui_font};
+use crate::views::settings_dialog::{self, SettingsDraft};
 use crate::widgets::{
-    BannerKind, Card, PillKind, banner, check_circle, icon_button, pill, split_bar,
+    BannerKind, ButtonKind, Card, PillKind, banner, button_with_icon, check_circle, icon_button,
+    money_field, percent_field, pill, reset_field, split_bar, text_field,
 };
 use chrono::NaiveDate;
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, Frame, Label, Layout, Margin, RichText, ScrollArea, Sense,
-    Stroke, Ui, UiBuilder, vec2,
+    self, Align, Color32, CornerRadius, Frame, Id, Label, Layout, Margin, RichText, ScrollArea,
+    Sense, Stroke, Ui, UiBuilder, vec2,
 };
 
 const GUIDE_TOOLTIP: &str = "A starting point, not a rule: keep bills at or under 50% of income and save 20%. Free-to-spend covers food, transport, fun and other purchases. Change the targets in Settings.";
+
+/// Trim an income label and require 1–40 characters.
+pub fn commit_income_label(raw: &str) -> Result<String, &'static str> {
+    let trimmed = raw.trim();
+    let len = trimmed.chars().count();
+    if (1..=40).contains(&len) {
+        Ok(trimmed.to_string())
+    } else {
+        Err("Use 1–40 characters.")
+    }
+}
 
 pub fn show(ui: &mut Ui, state: &mut BudgetUi, today: NaiveDate) {
     top_bar(ui, state);
@@ -46,6 +59,7 @@ pub fn show(ui: &mut Ui, state: &mut BudgetUi, today: NaiveDate) {
 }
 
 fn top_bar(ui: &mut Ui, state: &mut BudgetUi) {
+    let mut open_settings = false;
     let bar = Frame::NONE
         .inner_margin(Margin::symmetric(32, 14))
         .show(ui, |ui| {
@@ -135,12 +149,38 @@ fn top_bar(ui: &mut Ui, state: &mut BudgetUi) {
             if go_next && has_next {
                 state.selected_idx = idx + 1;
             }
+
+            let settings_rect = egui::Rect::from_min_max(
+                egui::pos2(rect.right() - 190.0, rect.top()),
+                rect.right_bottom(),
+            );
+            ui.scope_builder(
+                UiBuilder::new()
+                    .max_rect(settings_rect)
+                    .layout(Layout::right_to_left(Align::Center)),
+                |ui| {
+                    if button_with_icon(ui, "Settings", Icon::Gear, ButtonKind::Ghost, true)
+                        .clicked()
+                    {
+                        open_settings = true;
+                    }
+                },
+            );
         });
     ui.painter().hline(
         bar.response.rect.x_range(),
         bar.response.rect.bottom(),
         Stroke::new(1.0, PALETTE.line),
     );
+
+    if open_settings {
+        let ctx = ui.ctx().clone();
+        reset_field(&ctx, settings_dialog::currency_field_id());
+        reset_field(&ctx, settings_dialog::bills_target_field_id());
+        reset_field(&ctx, settings_dialog::savings_target_field_id());
+        let draft = SettingsDraft::from_ui(state);
+        state.settings_dialog = Some(draft);
+    }
 }
 
 fn banners(ui: &mut Ui, state: &mut BudgetUi) {
@@ -204,13 +244,12 @@ fn closed_notice(ui: &mut Ui, state: &mut BudgetUi) {
     ui.add_space(12.0);
 }
 
-fn columns(ui: &mut Ui, state: &BudgetUi, today: NaiveDate) {
+fn columns(ui: &mut Ui, state: &mut BudgetUi, today: NaiveDate) {
     let idx = state
         .selected_idx
         .min(state.data.months.len().saturating_sub(1));
     let is_open = state.data.is_open(idx);
-    let month = &state.data.months[idx];
-    let summary = summarize(month);
+    let summary = summarize(&state.data.months[idx]);
     let symbol = state.data.settings.currency_symbol.clone();
 
     let width = ui.available_width();
@@ -221,15 +260,15 @@ fn columns(ui: &mut Ui, state: &BudgetUi, today: NaiveDate) {
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         ui.allocate_ui_with_layout(vec2(left_width, 0.0), Layout::top_down(Align::Min), |ui| {
-            money_in_card(ui, month, &summary, &symbol);
+            money_in_card(ui, state, idx, &summary, &symbol, is_open);
             ui.add_space(20.0);
-            bills_card(ui, month, &summary, &symbol, is_open);
+            bills_card(ui, state, idx, &summary, &symbol, is_open);
             ui.add_space(20.0);
-            purchases_card(ui, month, &summary, &symbol, is_open);
+            purchases_card(ui, state, idx, &summary, &symbol, is_open);
         });
         ui.add_space(gutter);
         ui.allocate_ui_with_layout(vec2(right_width, 0.0), Layout::top_down(Align::Min), |ui| {
-            hero_card(ui, month, &summary, &symbol, is_open, today);
+            hero_card(ui, state, idx, &summary, &symbol, is_open, today);
         });
     });
 }
@@ -289,30 +328,159 @@ fn total_row(ui: &mut Ui, label: &str, cents: i64, symbol: &str, strong: bool) {
     });
 }
 
-fn money_in_card(ui: &mut Ui, month: &Month, summary: &MonthSummary, symbol: &str) {
+#[derive(Clone)]
+struct LabelDraft {
+    text: String,
+    last_value: String,
+    error: Option<&'static str>,
+}
+
+fn label_draft_key(id: Id) -> Id {
+    id.with("budgeter_label_draft")
+}
+
+fn money_in_card(
+    ui: &mut Ui,
+    state: &mut BudgetUi,
+    idx: usize,
+    summary: &MonthSummary,
+    symbol: &str,
+    is_open: bool,
+) {
+    let month_key = state.data.months[idx].key.clone();
+    let mut rows = state.data.months[idx].income.clone();
+    let row_count = rows.len();
+    let mut add_clicked = false;
+    let mut remove_id: Option<u64> = None;
+    let mut any_changed = false;
+
     Card::new().show(ui, |ui| {
-        kicker(ui, "MONEY IN");
-        ui.add_space(12.0);
-        for (index, line) in month.income.iter().enumerate() {
-            if index > 0 {
-                ui.add_space(4.0);
-            }
-            ui.horizontal(|ui| {
-                let color = if line.amount_cents == 0 {
-                    PALETTE.muted
-                } else {
-                    PALETTE.ink
-                };
-                ui.label(RichText::new(&line.label).font(ui_font(14.5)).color(color));
+        ui.horizontal(|ui| {
+            kicker(ui, "MONEY IN");
+            if is_open {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(format_money(line.amount_cents, symbol))
-                            .font(semibold(15.0))
-                            .color(color),
-                    );
+                    if button_with_icon(ui, "Add income", Icon::Plus, ButtonKind::Soft, true)
+                        .clicked()
+                    {
+                        add_clicked = true;
+                    }
                 });
-            });
+            }
+        });
+        ui.add_space(12.0);
+
+        if is_open {
+            for (index, line) in rows.iter_mut().enumerate() {
+                if index > 0 {
+                    ui.add_space(8.0);
+                }
+                let remove_shown = row_count > 1;
+                let field_id = Id::unique(("income_label", month_key.as_str(), line.id));
+                let amount_id = Id::unique(("income_amount", month_key.as_str(), line.id));
+                let draft_key = label_draft_key(field_id);
+                let mut draft = ui
+                    .memory(|m| m.data.get_temp::<LabelDraft>(draft_key))
+                    .unwrap_or_else(|| LabelDraft {
+                        text: line.label.clone(),
+                        last_value: line.label.clone(),
+                        error: None,
+                    });
+                if draft.last_value != line.label {
+                    draft.last_value = line.label.clone();
+                    draft.text = line.label.clone();
+                    draft.error = None;
+                }
+
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let spacing = 8.0;
+                    let amount_width = 170.0;
+                    let remove_width = if remove_shown { 34.0 + spacing } else { 0.0 };
+                    let label_width =
+                        (ui.available_width() - amount_width - remove_width - spacing).max(80.0);
+                    ui.allocate_ui_with_layout(
+                        vec2(label_width, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            let response =
+                                text_field(ui, field_id, &mut draft.text, "Label", false);
+                            if response.changed() {
+                                match commit_income_label(&draft.text) {
+                                    Ok(clean) => {
+                                        line.label = clean.clone();
+                                        draft.last_value = clean;
+                                        draft.error = None;
+                                        any_changed = true;
+                                    }
+                                    Err(message) => draft.error = Some(message),
+                                }
+                            }
+                            if response.lost_focus() {
+                                draft.text = line.label.clone();
+                                draft.last_value = line.label.clone();
+                                draft.error = None;
+                            }
+                            if let Some(message) = draft.error {
+                                ui.add_space(2.0);
+                                ui.add(
+                                    Label::new(
+                                        RichText::new(message)
+                                            .font(ui_font(13.0))
+                                            .color(PALETTE.danger_ink),
+                                    )
+                                    .wrap(),
+                                );
+                            }
+                        },
+                    );
+                    let amount_response = money_field(
+                        ui,
+                        amount_id,
+                        &mut line.amount_cents,
+                        symbol,
+                        true,
+                        amount_width,
+                        false,
+                    );
+                    if amount_response.changed() {
+                        any_changed = true;
+                    }
+                    if remove_shown {
+                        ui.vertical(|ui| {
+                            ui.add_space(3.0);
+                            if icon_button(ui, Icon::Close, "Remove income line", true, false)
+                                .clicked()
+                            {
+                                remove_id = Some(line.id);
+                            }
+                        });
+                    }
+                });
+                ui.memory_mut(|m| m.data.insert_temp(draft_key, draft));
+            }
+        } else {
+            for (index, line) in rows.iter().enumerate() {
+                if index > 0 {
+                    ui.add_space(6.0);
+                }
+                ui.horizontal(|ui| {
+                    let color = if line.amount_cents == 0 {
+                        PALETTE.muted
+                    } else {
+                        PALETTE.ink
+                    };
+                    ui.label(RichText::new(&line.label).font(ui_font(14.5)).color(color));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format_money(line.amount_cents, symbol))
+                                .font(semibold(15.0))
+                                .color(color),
+                        );
+                    });
+                });
+            }
         }
+
         ui.add_space(12.0);
         hairline(ui);
         ui.add_space(10.0);
@@ -331,6 +499,40 @@ fn money_in_card(ui: &mut Ui, month: &Month, summary: &MonthSummary, symbol: &st
             });
         });
     });
+
+    if add_clicked {
+        let id = state.data.alloc_id();
+        if state.data.months[idx]
+            .add_income(id, "Other income")
+            .is_ok()
+        {
+            state.mark_dirty();
+        }
+    }
+    if any_changed {
+        let month = &mut state.data.months[idx];
+        for row in &rows {
+            let existing = month
+                .income
+                .iter()
+                .find(|line| line.id == row.id)
+                .map(|line| (line.label.clone(), line.amount_cents));
+            if let Some((label, amount_cents)) = existing {
+                if label != row.label {
+                    let _ = month.update_income_label(row.id, &row.label);
+                }
+                if amount_cents != row.amount_cents {
+                    let _ = month.set_income_amount(row.id, row.amount_cents);
+                }
+            }
+        }
+        state.mark_dirty();
+    }
+    if let Some(id) = remove_id
+        && state.data.months[idx].remove_income(id).is_ok()
+    {
+        state.mark_dirty();
+    }
 }
 
 fn bill_meta(month: &Month, bill: &Bill, share: Option<u64>) -> String {
@@ -353,7 +555,15 @@ fn bill_meta(month: &Month, bill: &Bill, share: Option<u64>) -> String {
     format!("{share_text} · {timing} · {repeat}")
 }
 
-fn bills_card(ui: &mut Ui, month: &Month, summary: &MonthSummary, symbol: &str, _is_open: bool) {
+fn bills_card(
+    ui: &mut Ui,
+    state: &BudgetUi,
+    idx: usize,
+    summary: &MonthSummary,
+    symbol: &str,
+    _is_open: bool,
+) {
+    let month = &state.data.months[idx];
     Card::new().show(ui, |ui| {
         kicker(ui, "BILLS THIS MONTH");
         ui.add_space(10.0);
@@ -432,11 +642,13 @@ fn bills_card(ui: &mut Ui, month: &Month, summary: &MonthSummary, symbol: &str, 
 
 fn purchases_card(
     ui: &mut Ui,
-    month: &Month,
+    state: &BudgetUi,
+    idx: usize,
     summary: &MonthSummary,
     symbol: &str,
     _is_open: bool,
 ) {
+    let month = &state.data.months[idx];
     Card::new().show(ui, |ui| {
         kicker(ui, "RECORDED PURCHASES");
         ui.add_space(10.0);
@@ -518,12 +730,19 @@ fn hero_over_pill(ui: &mut Ui, text: &str) {
 
 fn hero_card(
     ui: &mut Ui,
-    month: &Month,
+    state: &mut BudgetUi,
+    idx: usize,
     summary: &MonthSummary,
     symbol: &str,
-    _is_open: bool,
+    is_open: bool,
     _today: NaiveDate,
 ) {
+    let month_key = state.data.months[idx].key.clone();
+    let bills_target_pct = state.data.months[idx].bills_target_pct;
+    let savings_target_pct = state.data.months[idx].savings_target_pct;
+    let mut rate = state.data.months[idx].savings_rate_pct;
+    let mut rate_changed = false;
+
     Card::new()
         .fill(PALETTE.hero_bg)
         .stroke(Stroke::new(1.0, PALETTE.hero_bg))
@@ -632,7 +851,7 @@ fn hero_card(
                             TargetState::Within => {
                                 pill(
                                     ui,
-                                    &format!("Bills within {}% target", month.bills_target_pct),
+                                    &format!("Bills within {}% target", bills_target_pct),
                                     PillKind::HeroGood,
                                 )
                                 .on_hover_text(GUIDE_TOOLTIP);
@@ -642,7 +861,7 @@ fn hero_card(
                                     ui,
                                     &format!(
                                         "Bills {points} pts over {}% target",
-                                        month.bills_target_pct
+                                        bills_target_pct
                                     ),
                                     PillKind::HeroBad,
                                 )
@@ -654,7 +873,7 @@ fn hero_card(
                             TargetState::OnTarget => {
                                 pill(
                                     ui,
-                                    &format!("Savings on {}% target", month.savings_target_pct),
+                                    &format!("Savings on {}% target", savings_target_pct),
                                     PillKind::HeroGood,
                                 )
                                 .on_hover_text(GUIDE_TOOLTIP);
@@ -664,7 +883,7 @@ fn hero_card(
                                     ui,
                                     &format!(
                                         "Savings {points} pts below {}% target",
-                                        month.savings_target_pct
+                                        savings_target_pct
                                     ),
                                     PillKind::HeroBad,
                                 )
@@ -677,10 +896,70 @@ fn hero_card(
             }
 
             ui.add_space(12.0);
-            ui.label(
-                RichText::new(format!("Set aside {}% of income", month.savings_rate_pct))
-                    .font(medium(13.0))
-                    .color(PALETTE.hero_muted),
-            );
+            if is_open {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                    ui.label(
+                        RichText::new("Set aside")
+                            .font(medium(13.0))
+                            .color(PALETTE.hero_muted),
+                    );
+                    if icon_button(ui, Icon::Minus, "Decrease savings rate", rate > 0, true)
+                        .clicked()
+                        && rate > 0
+                    {
+                        rate -= 1;
+                        rate_changed = true;
+                    }
+                    let rate_id = Id::unique(("savings_rate", month_key.as_str()));
+                    let response = percent_field(ui, rate_id, &mut rate, 58.0, true);
+                    if response.changed() {
+                        rate_changed = true;
+                    }
+                    ui.label(
+                        RichText::new("%")
+                            .font(medium(13.0))
+                            .color(PALETTE.hero_ink),
+                    );
+                    if icon_button(ui, Icon::Plus, "Increase savings rate", rate < 100, true)
+                        .clicked()
+                        && rate < 100
+                    {
+                        rate += 1;
+                        rate_changed = true;
+                    }
+                    ui.label(
+                        RichText::new("of income")
+                            .font(medium(13.0))
+                            .color(PALETTE.hero_muted),
+                    );
+                });
+            } else {
+                ui.label(
+                    RichText::new(format!("Set aside {rate}% of income"))
+                        .font(medium(13.0))
+                        .color(PALETTE.hero_muted),
+                );
+            }
         });
+
+    if rate_changed && state.data.months[idx].set_savings_rate(rate).is_ok() {
+        state.mark_dirty();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commit_income_label_trims_and_limits() {
+        assert_eq!(commit_income_label(" Salary "), Ok("Salary".to_string()));
+        assert_eq!(commit_income_label(""), Err("Use 1–40 characters."));
+        assert_eq!(commit_income_label("   "), Err("Use 1–40 characters."));
+        let forty = "x".repeat(40);
+        assert_eq!(commit_income_label(&forty), Ok(forty.clone()));
+        let forty_one = "x".repeat(41);
+        assert_eq!(commit_income_label(&forty_one), Err("Use 1–40 characters."));
+    }
 }
