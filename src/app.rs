@@ -328,12 +328,34 @@ pub fn run() -> eframe::Result {
     run_with_path(resolve_data_path())
 }
 
+/// Decode the bundled 256×256 icon for the window title bar and taskbar.
+pub fn app_icon() -> Option<egui::IconData> {
+    let decoder = png::Decoder::new(std::io::Cursor::new(include_bytes!("../assets/icon.png")));
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let bytes = &buf[..info.buffer_size()];
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => bytes.to_vec(),
+        _ => return None,
+    };
+    Some(egui::IconData {
+        rgba,
+        width: info.width,
+        height: info.height,
+    })
+}
+
 pub fn run_with_path(path: PathBuf) -> eframe::Result {
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1180.0, 820.0])
+        .with_min_inner_size([980.0, 700.0])
+        .with_title("Budgeter");
+    if let Some(icon) = app_icon() {
+        viewport = viewport.with_icon(icon);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1180.0, 820.0])
-            .with_min_inner_size([980.0, 700.0])
-            .with_title("Budgeter"),
+        viewport,
         centered: true,
         ..Default::default()
     };
@@ -342,4 +364,20 @@ pub fn run_with_path(path: PathBuf) -> eframe::Result {
         options,
         Box::new(move |cc| Ok(Box::new(BudgeterApp::new(cc, path)))),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_window_icon_decodes_to_rgba() {
+        let icon = app_icon().expect("icon.png should decode");
+        assert_eq!((icon.width, icon.height), (256, 256));
+        assert_eq!(icon.rgba.len(), 256 * 256 * 4);
+        // The rounded tile corners are transparent while the centre is opaque.
+        assert_eq!(&icon.rgba[..4], &[0, 0, 0, 0]);
+        let center = (128 * 256 + 128) * 4;
+        assert_eq!(icon.rgba[center + 3], 255);
+    }
 }

@@ -5,7 +5,7 @@ A small, fast, local-first Windows desktop app for one person who wants a straig
 1. **At the start of the month:** after my salary, state help and recurring bills, how much can I freely spend?
 2. **Before buying something:** can I pay for this — and what would I have left?
 
-Built in Rust with [`eframe`/`egui`](https://github.com/emilk/egui), with a hand-built warm interface (Instrument Serif + Barlow), no browser engine, no account and no network access.
+Built in Rust with [`eframe`/`egui`](https://github.com/emilk/egui), with a hand-built warm interface (Instrument Serif + Barlow), its own app icon (a cream **B** and a gold coin on a forest-green tile) and no browser engine, no account and no network access.
 
 ## Quick start
 
@@ -37,7 +37,7 @@ dist\Budgeter.exe
 - **Languages** — English, Français, Español, Deutsch, 简体中文, 日本語, 한국어, العربية, हिन्दी, Bahasa Indonesia, Русский and Português. Changing the language in Settings translates the app's text, month names and errors, and switches the **Quick add** income chips and the **Common bills** chips in the bill dialog to natural budget labels for that language (e.g. Salaire / Aides sociales / Loyer / Électricité). Your already-typed names like `Salary` or `CAF` are never changed automatically — suggestions only fill in a label when you click them.
 - **Settings** — appearance, language, currency symbol (1–3 characters, default `€`) and guide targets, plus the path to your data file.
 
-Dates are always shown as **DD/MM/YYYY** (e.g. `05/12/2026`). Amounts use French-style formatting (`1 850,50 €`). The interface text is English.
+Dates are always shown as **DD/MM/YYYY** (e.g. `05/12/2026`). Amounts use French-style formatting (`1 850,50 €`). The interface follows the language chosen in Settings (English by default).
 
 ## How the maths works
 
@@ -96,6 +96,7 @@ cargo run --release
 - `src/theme.rs`, `icons.rs`, `widgets.rs` — light/dark palettes, theme resolution, custom look and hand-built controls.
 - `src/i18n.rs`, `src/i18n_data.rs` — languages, translation lookup/templates and the 12-language budget-label suggestions.
 - `src/app.rs`, `src/views/*` — shell, dashboard, settings, bill dialogs and purchase check.
+- `assets/icon.ico`, `assets/icon.png`, `build.rs` — the app icon: multi-size `.ico` embedded in the Windows executable (plus version metadata) and the 256×256 `.png` used for the window and taskbar icon.
 - `examples/` — style gallery and demo seeder.
 - `tests/ui_flow.rs` — headless egui UI-flow smoke tests.
 - `docs/superpowers/specs/` and `docs/superpowers/plans/` — approved design and implementation plan.
