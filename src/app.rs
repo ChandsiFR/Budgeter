@@ -5,6 +5,7 @@ use crate::model::BudgetData;
 use crate::storage::{self, LoadNotice, LoadOutcome};
 use crate::theme::{PALETTE, apply_theme, display, install_fonts, medium, semibold, ui_font};
 use crate::views;
+use crate::views::bill_dialog::{BillDialog, DeleteBill};
 use crate::views::settings_dialog::SettingsDraft;
 use crate::widgets::{BannerKind, ButtonKind, Card, button};
 use chrono::{Local, NaiveDate};
@@ -30,6 +31,8 @@ pub struct BudgetUi {
     pub banners: Vec<Banner>,
     pub last_month_check: Instant,
     pub settings_dialog: Option<SettingsDraft>,
+    pub bill_dialog: Option<BillDialog>,
+    pub delete_bill: Option<DeleteBill>,
 }
 
 impl BudgetUi {
@@ -60,6 +63,8 @@ impl BudgetUi {
                 });
                 self.needs_save = true;
                 self.settings_dialog = None;
+                self.bill_dialog = None;
+                self.delete_bill = None;
                 true
             }
             MonthChange::Initialized | MonthChange::None => false,
@@ -102,6 +107,8 @@ impl BudgeterApp {
                     banners: Vec::new(),
                     last_month_check: Instant::now(),
                     settings_dialog: None,
+                    bill_dialog: None,
+                    delete_bill: None,
                 }))
             }
             LoadOutcome::Loaded { data, notice } => {
@@ -115,6 +122,8 @@ impl BudgeterApp {
                     banners: Vec::new(),
                     last_month_check: Instant::now(),
                     settings_dialog: None,
+                    bill_dialog: None,
+                    delete_bill: None,
                 };
                 if notice == Some(LoadNotice::RecoveredFromBackup) {
                     state.banners.push(Banner {
@@ -265,6 +274,7 @@ impl eframe::App for BudgeterApp {
 
                     views::dashboard::show(ui, state, today);
                     let ctx = ui.ctx().clone();
+                    views::bill_dialog::show(&ctx, state, today);
                     views::settings_dialog::show(&ctx, state, today);
 
                     if state.needs_save {

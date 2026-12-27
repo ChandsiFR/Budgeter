@@ -228,6 +228,7 @@ fn paint_button(
     trailing: Option<Icon>,
     kind: ButtonKind,
     enabled: bool,
+    forced_id: Option<Id>,
 ) -> Response {
     let colors = button_colors(kind, enabled);
     let galley = ui
@@ -245,7 +246,13 @@ fn paint_button(
     } else {
         Sense::hover()
     };
-    let (rect, response) = ui.allocate_exact_size(vec2(width, BUTTON_HEIGHT), sense);
+    let (rect, response) = match forced_id {
+        Some(id) => {
+            let (_auto, rect) = ui.allocate_space(vec2(width, BUTTON_HEIGHT));
+            (rect, ui.interact(rect, id, sense))
+        }
+        None => ui.allocate_exact_size(vec2(width, BUTTON_HEIGHT), sense),
+    };
 
     let mut response = response;
     if enabled && response.clicked() {
@@ -308,7 +315,19 @@ fn paint_button(
 }
 
 pub fn button(ui: &mut Ui, label: &str, kind: ButtonKind, enabled: bool) -> Response {
-    paint_button(ui, label, None, None, kind, enabled)
+    paint_button(ui, label, None, None, kind, enabled, None)
+}
+
+/// Button with a caller-chosen widget id, so a dialog can put initial focus on
+/// a specific action (e.g. Cancel on a destructive confirmation).
+pub fn button_with_id(
+    ui: &mut Ui,
+    id: Id,
+    label: &str,
+    kind: ButtonKind,
+    enabled: bool,
+) -> Response {
+    paint_button(ui, label, None, None, kind, enabled, Some(id))
 }
 
 pub fn button_with_icon(
@@ -318,7 +337,7 @@ pub fn button_with_icon(
     kind: ButtonKind,
     enabled: bool,
 ) -> Response {
-    paint_button(ui, label, Some(icon), None, kind, enabled)
+    paint_button(ui, label, Some(icon), None, kind, enabled, None)
 }
 
 pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, enabled: bool, dark: bool) -> Response {
@@ -820,6 +839,82 @@ pub fn check_circle(ui: &mut Ui, checked: bool, enabled: bool) -> Response {
         response = response.on_hover_cursor(CursorIcon::PointingHand);
     }
     response
+}
+
+/// Pill switch plus clickable label. Clicking anywhere on the row (or
+/// Space/Enter while focused) flips `*value` and marks the response changed.
+pub fn toggle(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
+    let font = medium(14.0);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font.clone(), PALETTE.ink);
+    let switch_width = 42.0;
+    let switch_height = 24.0;
+    let gap = 10.0;
+    let width = switch_width + gap + galley.size().x;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
+    let mut response = response;
+    if response.clicked() {
+        *value = !*value;
+        response.mark_changed();
+        response.request_focus();
+    }
+    let on = *value;
+    let switch_rect = egui::Rect::from_min_size(
+        egui::pos2(rect.left(), rect.center().y - switch_height / 2.0),
+        vec2(switch_width, switch_height),
+    );
+    let hovered = response.hovered() || response.has_focus();
+    let track = if on {
+        if response.is_pointer_button_down_on() {
+            Color32::from_rgb(0x12, 0x3A, 0x2F)
+        } else if hovered {
+            PALETTE.primary_hover
+        } else {
+            PALETTE.primary
+        }
+    } else if response.is_pointer_button_down_on() {
+        Color32::from_rgb(0xE4, 0xDB, 0xCB)
+    } else {
+        PALETTE.well
+    };
+    let painter = ui.painter();
+    painter.rect_filled(switch_rect, CornerRadius::same(12), track);
+    if !on {
+        painter.rect_stroke(
+            switch_rect,
+            CornerRadius::same(12),
+            Stroke::new(1.0, PALETTE.line),
+            StrokeKind::Inside,
+        );
+    }
+    let knob_x = if on {
+        switch_rect.right() - 12.0
+    } else {
+        switch_rect.left() + 12.0
+    };
+    painter.circle_filled(
+        egui::pos2(knob_x, switch_rect.center().y),
+        8.5,
+        PALETTE.hero_ink,
+    );
+    painter.galley(
+        egui::pos2(
+            switch_rect.right() + gap,
+            rect.center().y - galley.size().y / 2.0,
+        ),
+        galley,
+        PALETTE.ink,
+    );
+    if response.has_focus() {
+        painter.rect_stroke(
+            switch_rect.expand(3.0),
+            CornerRadius::same(14),
+            Stroke::new(2.0, PALETTE.primary),
+            StrokeKind::Inside,
+        );
+    }
+    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

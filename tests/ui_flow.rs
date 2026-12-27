@@ -1,0 +1,293 @@
+//! Headless egui smoke tests: drive the real views with synthetic pointer input.
+
+use budgeter::app::BudgetUi;
+use budgeter::budget::summarize;
+use budgeter::lifecycle::ensure_open_month;
+use budgeter::model::BudgetData;
+use budgeter::theme::{PALETTE, apply_theme, install_fonts};
+use budgeter::views;
+use budgeter::views::bill_dialog::{BillDialogMode, DUE_ERROR};
+use chrono::NaiveDate;
+use eframe::egui::{
+    self, CentralPanel, Context, Event, Frame, Key, Modifiers, PointerButton, Pos2, RawInput, Rect,
+    vec2,
+};
+use std::path::PathBuf;
+use std::time::Instant;
+
+const SCREEN: [f32; 2] = [1180.0, 820.0];
+
+fn today() -> NaiveDate {
+    NaiveDate::from_ymd_opt(2026, 12, 27).unwrap()
+}
+
+fn demo_ui() -> BudgetUi {
+    let mut data = BudgetData::new_empty();
+    ensure_open_month(&mut data, today());
+    let (salary_id, help_id) = {
+        let month = data.open_month();
+        (month.income[0].id, month.income[1].id)
+    };
+    data.open_month_mut()
+        .set_income_amount(salary_id, 185000)
+        .unwrap();
+    data.open_month_mut()
+        .set_income_amount(help_id, 14000)
+        .unwrap();
+    let ids: Vec<u64> = (0..5).map(|_| data.alloc_id()).collect();
+    {
+        let month = data.open_month_mut();
+        month
+            .add_bill(ids[0], "Rent", 65000, Some(1), true)
+            .unwrap();
+        month
+            .add_bill(ids[1], "Electricity", 7000, Some(5), true)
+            .unwrap();
+        month
+            .add_bill(ids[2], "Internet", 3500, Some(12), true)
+            .unwrap();
+        month
+            .add_bill(ids[3], "Phone", 1500, Some(18), true)
+            .unwrap();
+        month
+            .add_bill(ids[4], "Insurance", 4500, Some(28), true)
+            .unwrap();
+        month.set_bill_paid(ids[1], true, today()).unwrap();
+    }
+    BudgetUi {
+        data,
+        selected_idx: 0,
+        storage_path: PathBuf::from("unused.json"),
+        needs_save: false,
+        save_error: None,
+        banners: Vec::new(),
+        last_month_check: Instant::now(),
+        settings_dialog: None,
+        bill_dialog: None,
+        delete_bill: None,
+    }
+}
+
+fn run_frame(ctx: &Context, state: &mut BudgetUi, events: Vec<Event>) {
+    let input = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(SCREEN[0], SCREEN[1]))),
+        events,
+        ..Default::default()
+    };
+    let ctx_for_modals = ctx.clone();
+    let mut output = ctx.run_ui(input, |ui| {
+        CentralPanel::default()
+            .frame(Frame::NONE.fill(PALETTE.canvas))
+            .show(ui, |ui| {
+                views::dashboard::show(ui, state, today());
+                views::bill_dialog::show(&ctx_for_modals, state, today());
+                views::settings_dialog::show(&ctx_for_modals, state, today());
+            });
+    });
+    output.textures_delta.clear();
+}
+
+fn click(ctx: &Context, state: &mut BudgetUi, x: f32, y: f32) {
+    let pos = egui::pos2(x, y);
+    run_frame(ctx, state, vec![Event::PointerMoved(pos)]);
+    run_frame(
+        ctx,
+        state,
+        vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            },
+        ],
+    );
+    run_frame(
+        ctx,
+        state,
+        vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            },
+        ],
+    );
+    run_frame(ctx, state, Vec::new());
+}
+
+fn key_event(key: Key, pressed: bool) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+fn type_text(ctx: &Context, state: &mut BudgetUi, text: &str) {
+    run_frame(ctx, state, vec![Event::Text(text.to_string())]);
+}
+
+fn press_key(ctx: &Context, state: &mut BudgetUi, key: Key) {
+    run_frame(
+        ctx,
+        state,
+        vec![key_event(key, true), key_event(key, false)],
+    );
+}
+
+fn ready_state() -> (Context, BudgetUi) {
+    let ctx = setup();
+    let mut state = demo_ui();
+    for _ in 0..3 {
+        run_frame(&ctx, &mut state, Vec::new());
+    }
+    (ctx, state)
+}
+
+fn setup() -> Context {
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    apply_theme(&ctx);
+    ctx
+}
+
+#[test]
+fn add_bill_button_opens_the_dialog_headlessly() {
+    let (ctx, mut state) = ready_state();
+    // Client coordinates of the "Add bill" button (screenshot local minus
+    // the 8px border / 31px title bar).
+    click(&ctx, &mut state, 563.0, 426.0);
+    assert!(
+        state.bill_dialog.is_some(),
+        "Add bill should open the bill dialog"
+    );
+}
+
+#[test]
+fn add_bill_via_keyboard_saves_a_new_bill() {
+    let (ctx, mut state) = ready_state();
+    click(&ctx, &mut state, 563.0, 426.0);
+    assert!(matches!(
+        state.bill_dialog.as_ref().map(|d| d.mode),
+        Some(BillDialogMode::Add)
+    ));
+
+    // Name is focused on open; Tab moves to Amount.
+    type_text(&ctx, &mut state, "Dentist");
+    assert_eq!(state.bill_dialog.as_ref().unwrap().name, "Dentist");
+    press_key(&ctx, &mut state, Key::Tab);
+    type_text(&ctx, &mut state, "80");
+    assert_eq!(state.bill_dialog.as_ref().unwrap().amount_cents, 8000);
+    press_key(&ctx, &mut state, Key::Enter);
+
+    assert!(state.bill_dialog.is_none(), "Enter should save and close");
+    let month = state.data.open_month();
+    assert_eq!(month.bills.len(), 6);
+    let bill = month.bills.last().unwrap();
+    assert_eq!(bill.name, "Dentist");
+    assert_eq!(bill.amount_cents, 8000);
+    assert_eq!(bill.due_day, None);
+    assert!(bill.repeats);
+    assert!(!bill.paid);
+}
+
+#[test]
+fn invalid_due_day_keeps_the_dialog_open_and_adds_nothing() {
+    let (ctx, mut state) = ready_state();
+    click(&ctx, &mut state, 563.0, 426.0);
+    type_text(&ctx, &mut state, "Dentist");
+    press_key(&ctx, &mut state, Key::Tab);
+    type_text(&ctx, &mut state, "80");
+    press_key(&ctx, &mut state, Key::Tab);
+    type_text(&ctx, &mut state, "32");
+    press_key(&ctx, &mut state, Key::Enter);
+
+    let dialog = state
+        .bill_dialog
+        .as_ref()
+        .expect("dialog stays open on error");
+    assert_eq!(dialog.due_error, Some(DUE_ERROR));
+    assert_eq!(state.data.open_month().bills.len(), 5);
+
+    // Fixing it and pressing Enter saves.
+    press_key(&ctx, &mut state, Key::Backspace);
+    press_key(&ctx, &mut state, Key::Backspace);
+    type_text(&ctx, &mut state, "12");
+    press_key(&ctx, &mut state, Key::Enter);
+    assert!(state.bill_dialog.is_none());
+    let bill = state.data.open_month().bills.last().unwrap();
+    assert_eq!(bill.name, "Dentist");
+    assert_eq!(bill.due_day, Some(12));
+}
+
+#[test]
+fn check_circle_toggles_paid_without_changing_free_to_spend() {
+    let (ctx, mut state) = ready_state();
+    let free_before = summarize(state.data.open_month()).free_remaining;
+    assert!(!state.data.open_month().bills[0].paid);
+
+    click(&ctx, &mut state, 82.0, 482.0);
+    let rent = &state.data.open_month().bills[0];
+    assert_eq!(rent.name, "Rent");
+    assert!(rent.paid);
+    assert_eq!(rent.paid_on, Some(today()));
+    assert_eq!(
+        summarize(state.data.open_month()).free_remaining,
+        free_before
+    );
+
+    click(&ctx, &mut state, 82.0, 482.0);
+    let rent = &state.data.open_month().bills[0];
+    assert!(!rent.paid);
+    assert_eq!(rent.paid_on, None);
+}
+
+#[test]
+fn edit_icon_opens_prefilled_bill_dialog_and_escape_cancels() {
+    let (ctx, mut state) = ready_state();
+    click(&ctx, &mut state, 552.0, 482.0);
+    let dialog = state.bill_dialog.as_ref().expect("edit dialog opens");
+    assert_eq!(dialog.mode, BillDialogMode::Edit(3));
+    assert_eq!(dialog.name, "Rent");
+    assert_eq!(dialog.amount_cents, 65000);
+    assert_eq!(dialog.due_day_text, "1");
+    assert!(dialog.repeats);
+
+    press_key(&ctx, &mut state, Key::Escape);
+    assert!(state.bill_dialog.is_none());
+    assert_eq!(state.data.open_month().bills[0].amount_cents, 65000);
+}
+
+#[test]
+fn delete_confirm_defaults_to_cancel_and_deletes_after_tab() {
+    let (ctx, mut state) = ready_state();
+    click(&ctx, &mut state, 587.0, 482.0);
+    let target = state.delete_bill.as_ref().expect("delete confirm opens");
+    assert_eq!(target.name, "Rent");
+    assert!(target.repeats);
+
+    // Enter on the initial focus (Cancel) must not delete.
+    press_key(&ctx, &mut state, Key::Enter);
+    assert!(state.delete_bill.is_none());
+    assert_eq!(state.data.open_month().bills.len(), 5);
+
+    click(&ctx, &mut state, 587.0, 482.0);
+    press_key(&ctx, &mut state, Key::Tab);
+    press_key(&ctx, &mut state, Key::Enter);
+    assert!(state.delete_bill.is_none());
+    let names: Vec<&str> = state
+        .data
+        .open_month()
+        .bills
+        .iter()
+        .map(|bill| bill.name.as_str())
+        .collect();
+    assert_eq!(names, vec!["Electricity", "Internet", "Phone", "Insurance"]);
+    assert!(state.needs_save);
+}

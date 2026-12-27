@@ -7,7 +7,7 @@ use budgeter::theme::{
 };
 use budgeter::widgets::{
     BannerKind, ButtonKind, Card, PillKind, banner, button, button_with_icon, check_circle,
-    icon_button, modal_shell, money_field, percent_field, pill, split_bar, text_field,
+    icon_button, modal_shell, money_field, percent_field, pill, split_bar, text_field, toggle,
 };
 use eframe::egui::{self, Frame, Id, Margin, RichText, ScrollArea, Stroke};
 
@@ -15,6 +15,7 @@ struct Gallery {
     name: String,
     cents: i64,
     percent: u8,
+    repeats: bool,
     show_modal: bool,
 }
 
@@ -26,6 +27,7 @@ impl Gallery {
             name: "Dishwasher".to_string(),
             cents: 52000,
             percent: 20,
+            repeats: true,
             show_modal: false,
         }
     }
@@ -119,6 +121,15 @@ impl Gallery {
             });
             ui.add_space(14.0);
 
+            ui.label(
+                RichText::new("Toggle")
+                    .font(medium(13.0))
+                    .color(PALETTE.ink),
+            );
+            ui.add_space(4.0);
+            toggle(ui, &mut self.repeats, "Repeats every month");
+
+            ui.add_space(12.0);
             ui.label(RichText::new("Pills").font(medium(13.0)).color(PALETTE.ink));
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {

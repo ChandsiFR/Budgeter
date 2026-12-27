@@ -5,8 +5,9 @@ use crate::budget::{MonthSummary, TargetState, summarize};
 use crate::format::{format_date_fr, format_money};
 use crate::icons::{Icon, paint_icon};
 use crate::lifecycle::{due_date, format_month_label};
-use crate::model::{Bill, Month};
+use crate::model::Bill;
 use crate::theme::{PALETTE, display, medium, semibold, ui_font};
+use crate::views::bill_dialog::{self, BillDialog, DeleteBill};
 use crate::views::settings_dialog::{self, SettingsDraft};
 use crate::widgets::{
     BannerKind, ButtonKind, Card, PillKind, banner, button_with_icon, check_circle, icon_button,
@@ -262,7 +263,7 @@ fn columns(ui: &mut Ui, state: &mut BudgetUi, today: NaiveDate) {
         ui.allocate_ui_with_layout(vec2(left_width, 0.0), Layout::top_down(Align::Min), |ui| {
             money_in_card(ui, state, idx, &summary, &symbol, is_open);
             ui.add_space(20.0);
-            bills_card(ui, state, idx, &summary, &symbol, is_open);
+            bills_card(ui, state, idx, &summary, &symbol, is_open, today);
             ui.add_space(20.0);
             purchases_card(ui, state, idx, &summary, &symbol, is_open);
         });
@@ -535,7 +536,7 @@ fn money_in_card(
     }
 }
 
-fn bill_meta(month: &Month, bill: &Bill, share: Option<u64>) -> String {
+fn bill_meta(month_key: &str, bill: &Bill, share: Option<u64>) -> String {
     let share_text = match share {
         Some(pct) => format!("{pct}% of income"),
         None => "—".to_string(),
@@ -546,7 +547,7 @@ fn bill_meta(month: &Month, bill: &Bill, share: Option<u64>) -> String {
             None => "Paid".to_string(),
         }
     } else {
-        match bill.due_day.and_then(|day| due_date(&month.key, day)) {
+        match bill.due_day.and_then(|day| due_date(month_key, day)) {
             Some(date) => format!("Due {}", format_date_fr(date)),
             None => "No due date".to_string(),
         }
@@ -557,24 +558,81 @@ fn bill_meta(month: &Month, bill: &Bill, share: Option<u64>) -> String {
 
 fn bills_card(
     ui: &mut Ui,
-    state: &BudgetUi,
+    state: &mut BudgetUi,
     idx: usize,
     summary: &MonthSummary,
     symbol: &str,
-    _is_open: bool,
+    is_open: bool,
+    today: NaiveDate,
 ) {
-    let month = &state.data.months[idx];
+    let month_key = state.data.months[idx].key.clone();
+    let bills = state.data.months[idx].bills.clone();
+    let shares = summary.bill_shares.clone();
+    let mut add_clicked = false;
+    let mut edit_bill: Option<u64> = None;
+    let mut delete_target: Option<DeleteBill> = None;
+    let mut toggle_paid: Option<(u64, bool)> = None;
+
     Card::new().show(ui, |ui| {
-        kicker(ui, "BILLS THIS MONTH");
+        ui.horizontal(|ui| {
+            kicker(ui, "BILLS THIS MONTH");
+            if is_open {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if button_with_icon(ui, "Add bill", Icon::Plus, ButtonKind::Soft, true)
+                        .clicked()
+                    {
+                        add_clicked = true;
+                    }
+                });
+            }
+        });
         ui.add_space(10.0);
-        if month.bills.is_empty() {
-            empty_panel(
-                ui,
-                "No bills yet.",
-                "Add rent, electricity, phone — anything that comes round each month.",
-            );
+
+        if bills.is_empty() {
+            let empty_copy =
+                "Add rent, electricity, phone — anything that comes round each month.";
+            if is_open {
+                Frame::new()
+                    .fill(PALETTE.well)
+                    .corner_radius(CornerRadius::same(12))
+                    .inner_margin(Margin::same(16))
+                    .show(ui, |ui| {
+                        let available = ui.available_width();
+                        if available.is_finite() && available > 0.0 {
+                            ui.set_min_width(available);
+                        }
+                        ui.label(
+                            RichText::new("No bills yet.")
+                                .font(medium(14.0))
+                                .color(PALETTE.ink),
+                        );
+                        ui.add_space(2.0);
+                        ui.add(
+                            Label::new(
+                                RichText::new(empty_copy)
+                                    .font(ui_font(13.0))
+                                    .color(PALETTE.muted),
+                            )
+                            .wrap(),
+                        );
+                        ui.add_space(10.0);
+                        if button_with_icon(
+                            ui,
+                            "Add bill",
+                            Icon::Plus,
+                            ButtonKind::Secondary,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            add_clicked = true;
+                        }
+                    });
+            } else {
+                empty_panel(ui, "No bills yet.", empty_copy);
+            }
         } else {
-            for (index, bill) in month.bills.iter().enumerate() {
+            for (index, bill) in bills.iter().enumerate() {
                 if index > 0 {
                     ui.add_space(2.0);
                 }
@@ -593,7 +651,9 @@ fn bills_card(
                             ui.set_min_width(available);
                         }
                         ui.horizontal(|ui| {
-                            check_circle(ui, paid, false);
+                            if check_circle(ui, paid, is_open).clicked() {
+                                toggle_paid = Some((bill.id, !paid));
+                            }
                             ui.add_space(2.0);
                             ui.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.y = 1.0;
@@ -602,14 +662,32 @@ fn bills_card(
                                         .font(semibold(15.0))
                                         .color(PALETTE.ink),
                                 );
-                                let share = summary.bill_shares.get(index).copied().flatten();
+                                let share = shares.get(index).copied().flatten();
                                 ui.label(
-                                    RichText::new(bill_meta(month, bill, share))
+                                    RichText::new(bill_meta(&month_key, bill, share))
                                         .font(ui_font(12.5))
                                         .color(PALETTE.muted),
                                 );
                             });
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if is_open {
+                                    if icon_button(ui, Icon::Trash, "Delete bill", true, false)
+                                        .clicked()
+                                    {
+                                        delete_target = Some(DeleteBill {
+                                            id: bill.id,
+                                            name: bill.name.clone(),
+                                            repeats: bill.repeats,
+                                        });
+                                    }
+                                    ui.add_space(2.0);
+                                    if icon_button(ui, Icon::Pencil, "Edit bill", true, false)
+                                        .clicked()
+                                    {
+                                        edit_bill = Some(bill.id);
+                                    }
+                                    ui.add_space(4.0);
+                                }
                                 ui.label(
                                     RichText::new(format_money(bill.amount_cents, symbol))
                                         .font(semibold(15.5))
@@ -620,6 +698,7 @@ fn bills_card(
                     });
             }
         }
+
         ui.add_space(12.0);
         hairline(ui);
         ui.add_space(10.0);
@@ -638,6 +717,37 @@ fn bills_card(
             .wrap(),
         );
     });
+
+    let ctx = ui.ctx().clone();
+    if add_clicked {
+        reset_field(&ctx, bill_dialog::amount_field_id());
+        reset_field(&ctx, bill_dialog::due_field_id());
+        bill_dialog::request_name_focus(&ctx);
+        state.bill_dialog = Some(BillDialog::add());
+    }
+    if let Some(target) = delete_target {
+        state.delete_bill = Some(target);
+    }
+    if let Some((id, paid)) = toggle_paid
+        && state.data.months[idx]
+            .set_bill_paid(id, paid, today)
+            .is_ok()
+    {
+        state.mark_dirty();
+    }
+    if let Some(id) = edit_bill {
+        let dialog = state.data.months[idx]
+            .bills
+            .iter()
+            .find(|bill| bill.id == id)
+            .map(BillDialog::edit);
+        if let Some(dialog) = dialog {
+            reset_field(&ctx, bill_dialog::amount_field_id());
+            reset_field(&ctx, bill_dialog::due_field_id());
+            bill_dialog::request_name_focus(&ctx);
+            state.bill_dialog = Some(dialog);
+        }
+    }
 }
 
 fn purchases_card(
