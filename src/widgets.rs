@@ -4,7 +4,7 @@ use crate::format::{MoneyError, format_money_plain, parse_money_cents, parse_per
 use crate::i18n;
 use crate::icons::{Icon, paint_icon};
 use crate::model::Cents;
-use crate::theme::{PALETTE, medium, semibold, ui_font};
+use crate::theme::{is_dark, medium, mix, palette, semibold, ui_font, with_alpha};
 use eframe::egui::{
     self, Align2, Color32, Context, CornerRadius, CursorIcon, Frame, Id, InnerResponse, Label,
     Layout, Margin, Response, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, vec2,
@@ -86,8 +86,8 @@ impl Card {
     /// Surface fill, 1 px hairline, 16 px corners, 24 px padding.
     pub fn new() -> Self {
         Self {
-            fill: PALETTE.surface,
-            stroke: Stroke::new(1.0, PALETTE.line),
+            fill: palette().surface,
+            stroke: Stroke::new(1.0, palette().line),
             radius: CARD_RADIUS,
             padding: 24,
         }
@@ -152,72 +152,79 @@ struct ButtonColors {
 }
 
 fn button_colors(kind: ButtonKind, enabled: bool) -> ButtonColors {
+    let p = palette();
+    let transparent = Stroke::new(1.0, Color32::TRANSPARENT);
     if !enabled {
-        let transparent = Stroke::new(1.0, Color32::TRANSPARENT);
         return ButtonColors {
             fill: if kind == ButtonKind::Ghost {
                 Color32::TRANSPARENT
             } else {
-                Color32::from_rgb(0xEB, 0xE5, 0xDA)
+                p.well
             },
             hover: Color32::TRANSPARENT,
             pressed: Color32::TRANSPARENT,
-            text: Color32::from_rgba_unmultiplied(0x66, 0x70, 0x6A, 150),
+            text: with_alpha(p.muted, 150),
             stroke: if kind == ButtonKind::Secondary {
-                Stroke::new(1.0, PALETTE.line)
+                Stroke::new(1.0, p.line)
             } else {
                 transparent
             },
             font: medium(14.0),
         };
     }
-    let transparent = Stroke::new(1.0, Color32::TRANSPARENT);
     match kind {
         ButtonKind::Primary => ButtonColors {
-            fill: PALETTE.primary,
-            hover: PALETTE.primary_hover,
-            pressed: Color32::from_rgb(0x12, 0x3A, 0x2F),
-            text: PALETTE.hero_ink,
+            fill: p.primary,
+            hover: p.primary_hover,
+            pressed: mix(p.primary_hover, Color32::BLACK, 0.12),
+            text: p.on_primary,
             stroke: transparent,
             font: semibold(14.0),
         },
         ButtonKind::Soft => ButtonColors {
-            fill: PALETTE.primary_soft,
-            hover: Color32::from_rgb(0xCE, 0xE1, 0xD8),
-            pressed: Color32::from_rgb(0xC2, 0xD9, 0xCE),
-            text: PALETTE.primary,
+            fill: p.primary_soft,
+            hover: mix(p.primary_soft, p.primary, 0.15),
+            pressed: mix(p.primary_soft, p.primary, 0.28),
+            text: p.primary,
             stroke: transparent,
             font: semibold(14.0),
         },
         ButtonKind::Ghost => ButtonColors {
             fill: Color32::TRANSPARENT,
-            hover: PALETTE.well,
-            pressed: Color32::from_rgb(0xE7, 0xDF, 0xD2),
-            text: PALETTE.primary,
+            hover: mix(p.surface, p.primary, 0.10),
+            pressed: mix(p.surface, p.primary, 0.20),
+            text: p.primary,
             stroke: transparent,
             font: medium(14.0),
         },
         ButtonKind::Secondary => ButtonColors {
-            fill: PALETTE.surface,
-            hover: PALETTE.well,
-            pressed: Color32::from_rgb(0xE7, 0xDF, 0xD2),
-            text: PALETTE.ink,
-            stroke: Stroke::new(1.0, PALETTE.line),
+            fill: p.surface,
+            hover: mix(p.surface, p.ink, 0.07),
+            pressed: mix(p.surface, p.ink, 0.14),
+            text: p.ink,
+            stroke: Stroke::new(1.0, p.line),
             font: medium(14.0),
         },
-        ButtonKind::Danger => ButtonColors {
-            fill: PALETTE.danger_ink,
-            hover: Color32::from_rgb(0x93, 0x36, 0x24),
-            pressed: Color32::from_rgb(0x7C, 0x2D, 0x1E),
-            text: PALETTE.hero_ink,
-            stroke: transparent,
-            font: semibold(14.0),
-        },
+        ButtonKind::Danger => {
+            let toward = if is_dark() {
+                Color32::WHITE
+            } else {
+                Color32::BLACK
+            };
+            ButtonColors {
+                fill: p.danger_fill,
+                hover: mix(p.danger_fill, toward, 0.10),
+                pressed: mix(p.danger_fill, toward, 0.20),
+                text: p.on_danger,
+                stroke: transparent,
+                font: semibold(14.0),
+            }
+        }
     }
 }
 
 fn focus_stroke() -> Stroke {
-    Stroke::new(2.0, PALETTE.primary)
+    Stroke::new(2.0, palette().primary)
 }
 
 fn paint_focus_ring(ui: &Ui, rect: egui::Rect, radius: u8) {
@@ -354,7 +361,7 @@ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
     let font = medium(13.0);
     let galley = ui
         .painter()
-        .layout_no_wrap(label.to_string(), font.clone(), PALETTE.ink);
+        .layout_no_wrap(label.to_string(), font.clone(), palette().ink);
     let width = (galley.size().x + 24.0).max(44.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
     if response.clicked() {
@@ -365,29 +372,33 @@ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
     let (fill, stroke, text_color) = if selected {
         (
             if pressed {
-                Color32::from_rgb(0x12, 0x3A, 0x2F)
+                mix(palette().primary_hover, Color32::BLACK, 0.12)
             } else if response.hovered() {
-                PALETTE.primary_hover
+                palette().primary_hover
             } else {
-                PALETTE.primary
+                palette().primary
             },
-            Stroke::new(1.0, PALETTE.primary),
-            PALETTE.hero_ink,
+            Stroke::new(1.0, palette().primary),
+            palette().on_primary,
         )
     } else if pressed {
         (
-            Color32::from_rgb(0xC2, 0xD9, 0xCE),
-            Stroke::new(1.0, PALETTE.primary),
-            PALETTE.ink,
+            mix(palette().primary_soft, palette().primary, 0.28),
+            Stroke::new(1.0, palette().primary),
+            palette().ink,
         )
     } else if hovered {
         (
-            PALETTE.primary_soft,
-            Stroke::new(1.0, PALETTE.primary),
-            PALETTE.ink,
+            palette().primary_soft,
+            Stroke::new(1.0, palette().primary),
+            palette().ink,
         )
     } else {
-        (PALETTE.surface, Stroke::new(1.0, PALETTE.line), PALETTE.ink)
+        (
+            palette().surface,
+            Stroke::new(1.0, palette().line),
+            palette().ink,
+        )
     };
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(15), fill);
@@ -418,33 +429,33 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, enabled: bool, dark: 
     }
 
     let base_color = if dark {
-        PALETTE.hero_ink
+        palette().hero_ink
     } else {
-        PALETTE.primary
+        palette().primary
     };
     let idle_color = if enabled {
         base_color
     } else if dark {
-        Color32::from_rgba_unmultiplied(0xFF, 0xF8, 0xEC, 90)
+        with_alpha(palette().hero_ink, 90)
     } else {
-        Color32::from_rgba_unmultiplied(0x66, 0x70, 0x6A, 130)
+        with_alpha(palette().muted, 130)
     };
     let base_fill = if dark && enabled {
-        Color32::from_rgba_unmultiplied(0xFF, 0xF8, 0xEC, 20)
+        with_alpha(palette().hero_ink, 20)
     } else {
         Color32::TRANSPARENT
     };
     let hover_fill = if dark {
-        Color32::from_rgba_unmultiplied(0xFF, 0xF8, 0xEC, 44)
+        with_alpha(palette().hero_ink, 44)
     } else if enabled {
-        PALETTE.well
+        mix(palette().surface, palette().primary, 0.10)
     } else {
         Color32::TRANSPARENT
     };
     let press_fill = if dark {
-        Color32::from_rgba_unmultiplied(0xFF, 0xF8, 0xEC, 66)
+        with_alpha(palette().hero_ink, 66)
     } else {
-        Color32::from_rgb(0xE7, 0xDF, 0xD2)
+        mix(palette().surface, palette().primary, 0.20)
     };
 
     let painter = ui.painter();
@@ -470,9 +481,9 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, enabled: bool, dark: 
 
     if enabled && response.has_focus() {
         let ring_color = if dark {
-            PALETTE.hero_sage
+            palette().hero_sage
         } else {
-            PALETTE.primary
+            palette().primary
         };
         ui.painter().circle_stroke(
             rect.center(),
@@ -526,22 +537,22 @@ fn field_look(dark: bool) -> FieldLook {
     if dark {
         FieldLook {
             fill: Color32::from_rgba_unmultiplied(0xFF, 0xF8, 0xEC, 22),
-            text: PALETTE.hero_ink,
+            text: palette().hero_ink,
             hint: Color32::from_rgba_unmultiplied(0xBF, 0xD5, 0xC9, 170),
-            symbol: PALETTE.hero_muted,
-            error: PALETTE.on_hero_danger,
+            symbol: palette().hero_muted,
+            error: palette().on_hero_danger,
             base_border: Color32::from_rgba_unmultiplied(0xFF, 0xF8, 0xEC, 45),
-            focus_border: PALETTE.hero_sage,
+            focus_border: palette().hero_sage,
         }
     } else {
         FieldLook {
-            fill: PALETTE.well,
-            text: PALETTE.ink,
-            hint: PALETTE.muted,
-            symbol: PALETTE.muted,
-            error: PALETTE.danger_ink,
-            base_border: PALETTE.line,
-            focus_border: PALETTE.primary,
+            fill: palette().well,
+            text: palette().ink,
+            hint: palette().muted,
+            symbol: palette().muted,
+            error: palette().danger_ink,
+            base_border: palette().line,
+            focus_border: palette().primary,
         }
     }
 }
@@ -887,37 +898,33 @@ pub fn check_circle(ui: &mut Ui, checked: bool, enabled: bool) -> Response {
 
     if checked {
         let fill = if enabled {
-            PALETTE.primary
+            palette().primary
         } else {
-            Color32::from_rgba_unmultiplied(0x1F, 0x5B, 0x4A, 150)
+            with_alpha(palette().primary, 150)
         };
         painter.circle_filled(center, radius, fill);
         paint_icon(
             painter,
             Icon::Check,
             egui::Rect::from_center_size(center, vec2(15.0, 15.0)),
-            PALETTE.hero_ink,
+            palette().on_primary,
             2.0,
         );
     } else {
         if enabled && response.hovered() {
-            painter.circle_filled(
-                center,
-                radius - 2.0,
-                Color32::from_rgba_unmultiplied(0x1F, 0x5B, 0x4A, 20),
-            );
+            painter.circle_filled(center, radius - 2.0, with_alpha(palette().primary, 20));
         }
         let ring = if !enabled {
-            PALETTE.line
+            palette().line
         } else if response.hovered() {
-            PALETTE.primary
+            palette().primary
         } else {
-            Color32::from_rgb(0xC9, 0xBE, 0xAC)
+            mix(palette().line, palette().muted, 0.55)
         };
         painter.circle_stroke(center, radius, Stroke::new(1.6, ring));
     }
     if enabled && response.has_focus() {
-        painter.circle_stroke(center, radius + 4.0, Stroke::new(2.0, PALETTE.primary));
+        painter.circle_stroke(center, radius + 4.0, Stroke::new(2.0, palette().primary));
     }
     if enabled {
         response = response.on_hover_cursor(CursorIcon::PointingHand);
@@ -931,7 +938,7 @@ pub fn toggle(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
     let font = medium(14.0);
     let galley = ui
         .painter()
-        .layout_no_wrap(label.to_string(), font.clone(), PALETTE.ink);
+        .layout_no_wrap(label.to_string(), font.clone(), palette().ink);
     let switch_width = 42.0;
     let switch_height = 24.0;
     let gap = 10.0;
@@ -951,16 +958,16 @@ pub fn toggle(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
     let hovered = response.hovered() || response.has_focus();
     let track = if on {
         if response.is_pointer_button_down_on() {
-            Color32::from_rgb(0x12, 0x3A, 0x2F)
+            mix(palette().primary_hover, Color32::BLACK, 0.12)
         } else if hovered {
-            PALETTE.primary_hover
+            palette().primary_hover
         } else {
-            PALETTE.primary
+            palette().primary
         }
     } else if response.is_pointer_button_down_on() {
-        Color32::from_rgb(0xE4, 0xDB, 0xCB)
+        palette().line
     } else {
-        PALETTE.well
+        palette().well
     };
     let painter = ui.painter();
     painter.rect_filled(switch_rect, CornerRadius::same(12), track);
@@ -968,7 +975,7 @@ pub fn toggle(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
         painter.rect_stroke(
             switch_rect,
             CornerRadius::same(12),
-            Stroke::new(1.0, PALETTE.line),
+            Stroke::new(1.0, palette().line),
             StrokeKind::Inside,
         );
     }
@@ -977,24 +984,34 @@ pub fn toggle(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
     } else {
         switch_rect.left() + 12.0
     };
-    painter.circle_filled(
-        egui::pos2(knob_x, switch_rect.center().y),
-        8.5,
-        PALETTE.hero_ink,
-    );
+    let knob_color = if on {
+        palette().on_primary
+    } else if is_dark() {
+        palette().ink
+    } else {
+        palette().surface
+    };
+    painter.circle_filled(egui::pos2(knob_x, switch_rect.center().y), 8.5, knob_color);
+    if !on {
+        painter.circle_stroke(
+            egui::pos2(knob_x, switch_rect.center().y),
+            8.5,
+            Stroke::new(1.0, palette().line),
+        );
+    }
     painter.galley(
         egui::pos2(
             switch_rect.right() + gap,
             rect.center().y - galley.size().y / 2.0,
         ),
         galley,
-        PALETTE.ink,
+        palette().ink,
     );
     if response.has_focus() {
         painter.rect_stroke(
             switch_rect.expand(3.0),
             CornerRadius::same(14),
-            Stroke::new(2.0, PALETTE.primary),
+            Stroke::new(2.0, palette().primary),
             StrokeKind::Inside,
         );
     }
@@ -1015,27 +1032,31 @@ pub enum PillKind {
 /// so meaning never depends on colour alone.
 pub fn pill(ui: &mut Ui, text: &str, kind: PillKind) -> Response {
     let (bg, fg, dot) = match kind {
-        PillKind::Neutral => (PALETTE.well, PALETTE.muted, None),
+        PillKind::Neutral => (palette().well, palette().muted, None),
         PillKind::Good => (
-            PALETTE.success_bg,
-            PALETTE.success_ink,
-            Some(PALETTE.success_ink),
+            palette().success_bg,
+            palette().success_ink,
+            Some(palette().success_ink),
         ),
-        PillKind::Warn => (PALETTE.amber_bg, PALETTE.amber_ink, Some(PALETTE.amber_ink)),
+        PillKind::Warn => (
+            palette().amber_bg,
+            palette().amber_ink,
+            Some(palette().amber_ink),
+        ),
         PillKind::Danger => (
-            PALETTE.danger_bg,
-            PALETTE.danger_ink,
-            Some(PALETTE.danger_ink),
+            palette().danger_bg,
+            palette().danger_ink,
+            Some(palette().danger_ink),
         ),
         PillKind::HeroGood => (
             Color32::from_rgba_unmultiplied(0xFF, 0xF8, 0xEC, 26),
-            PALETTE.hero_ink,
-            Some(PALETTE.hero_sage),
+            palette().hero_ink,
+            Some(palette().hero_sage),
         ),
         PillKind::HeroBad => (
             Color32::from_rgba_unmultiplied(0xFF, 0xF8, 0xEC, 26),
-            PALETTE.hero_ink,
-            Some(PALETTE.hero_gold),
+            palette().hero_ink,
+            Some(palette().hero_gold),
         ),
     };
     let font = medium(12.0);
@@ -1077,9 +1098,9 @@ pub enum BannerKind {
 /// clicked (always false when `dismissible` is false).
 pub fn banner(ui: &mut Ui, kind: BannerKind, text: &str, dismissible: bool) -> bool {
     let (bg, fg) = match kind {
-        BannerKind::Info => (PALETTE.primary_soft, PALETTE.ink),
-        BannerKind::Amber => (PALETTE.amber_bg, PALETTE.amber_ink),
-        BannerKind::Danger => (PALETTE.danger_bg, PALETTE.danger_ink),
+        BannerKind::Info => (palette().primary_soft, palette().ink),
+        BannerKind::Amber => (palette().amber_bg, palette().amber_ink),
+        BannerKind::Danger => (palette().danger_bg, palette().danger_ink),
     };
     let available = ui.available_width();
     let width = if available.is_finite() && available > 0.0 {
@@ -1121,11 +1142,8 @@ pub fn banner(ui: &mut Ui, kind: BannerKind, text: &str, dismissible: bool) -> b
         let id = ui.scope_id().with(("banner_close", kind as u8, text));
         let response = ui.interact(close_rect, id, Sense::click());
         if response.hovered() {
-            ui.painter().circle_filled(
-                close_rect.center(),
-                12.0,
-                Color32::from_rgba_unmultiplied(0x1E, 0x2A, 0x25, 22),
-            );
+            ui.painter()
+                .circle_filled(close_rect.center(), 12.0, with_alpha(palette().ink, 28));
         }
         paint_icon(
             ui.painter(),
@@ -1201,13 +1219,19 @@ pub fn modal_shell<R>(
     add: impl FnOnce(&mut Ui) -> R,
 ) -> ModalShell<R> {
     let frame = Frame::new()
-        .fill(PALETTE.surface)
-        .stroke(Stroke::new(1.0, PALETTE.line))
+        .fill(palette().surface)
+        .stroke(Stroke::new(1.0, palette().line))
         .corner_radius(CornerRadius::same(20))
         .inner_margin(Margin::same(28));
     let inner_width = (width - 56.0).max(200.0);
+    let backdrop_alpha = if is_dark() { 170 } else { 115 };
     let response = egui::Modal::new(id)
-        .backdrop_color(Color32::from_rgba_unmultiplied(0x14, 0x1C, 0x18, 115))
+        .backdrop_color(Color32::from_rgba_unmultiplied(
+            0x0B,
+            0x10,
+            0x0D,
+            backdrop_alpha,
+        ))
         .frame(frame)
         .show(ctx, |ui| {
             ui.set_width(inner_width);

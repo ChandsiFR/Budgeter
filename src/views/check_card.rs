@@ -8,7 +8,7 @@ use crate::format::{format_date_fr, format_money};
 use crate::i18n::{self, Lang};
 use crate::icons::Icon;
 use crate::model::Cents;
-use crate::theme::{PALETTE, medium, semibold, ui_font};
+use crate::theme::{medium, palette, semibold, ui_font};
 use crate::widgets::{
     ButtonKind, Card, button, field_has_error, icon_button, money_field, reset_field, text_field,
 };
@@ -146,7 +146,7 @@ pub fn verdict_copy(
 }
 
 fn field_label(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).font(medium(13.0)).color(PALETTE.ink));
+    ui.label(RichText::new(text).font(medium(13.0)).color(palette().ink));
     ui.add_space(4.0);
 }
 
@@ -178,13 +178,13 @@ pub fn show_check(ui: &mut Ui, state: &mut BudgetUi, today: NaiveDate) {
         ui.label(
             RichText::new(i18n::t(lang, "check.kicker"))
                 .font(semibold(11.5))
-                .color(PALETTE.muted),
+                .color(palette().muted),
         );
         ui.add_space(4.0);
         ui.label(
             RichText::new(i18n::t(lang, "check.subtitle"))
                 .font(ui_font(13.0))
-                .color(PALETTE.muted),
+                .color(palette().muted),
         );
         ui.add_space(14.0);
 
@@ -221,17 +221,17 @@ pub fn show_check(ui: &mut Ui, state: &mut BudgetUi, today: NaiveDate) {
             None => {
                 verdict_panel(
                     ui,
-                    PALETTE.well,
-                    PALETTE.muted,
+                    palette().well,
+                    palette().muted,
                     i18n::t(lang, "check.neutral_headline"),
                     i18n::t(lang, "check.neutral_prompt"),
                 );
             }
             Some((tone, headline, body)) => {
                 let (bg, fg) = match tone {
-                    VerdictTone::Info => (PALETTE.well, PALETTE.ink),
-                    VerdictTone::Yes => (PALETTE.success_bg, PALETTE.success_ink),
-                    VerdictTone::No => (PALETTE.danger_bg, PALETTE.danger_ink),
+                    VerdictTone::Info => (palette().well, palette().ink),
+                    VerdictTone::Yes => (palette().success_bg, palette().success_ink),
+                    VerdictTone::No => (palette().danger_bg, palette().danger_ink),
                 };
                 verdict_panel(ui, bg, fg, headline, &body);
             }
@@ -271,7 +271,7 @@ pub fn show_check(ui: &mut Ui, state: &mut BudgetUi, today: NaiveDate) {
                 Label::new(
                     RichText::new(error)
                         .font(ui_font(13.0))
-                        .color(PALETTE.danger_ink),
+                        .color(palette().danger_ink),
                 )
                 .wrap(),
             );
@@ -281,12 +281,12 @@ pub fn show_check(ui: &mut Ui, state: &mut BudgetUi, today: NaiveDate) {
 
 fn total_row(ui: &mut Ui, label: &str, cents: Cents, symbol: &str) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).font(medium(13.5)).color(PALETTE.ink));
+        ui.label(RichText::new(label).font(medium(13.5)).color(palette().ink));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.label(
                 RichText::new(format_money(cents, symbol))
                     .font(semibold(15.5))
-                    .color(PALETTE.ink),
+                    .color(palette().ink),
             );
         });
     });
@@ -309,12 +309,12 @@ pub fn show_purchases(
         ui.label(
             RichText::new(i18n::t(lang, "purchases.title"))
                 .font(semibold(11.5))
-                .color(PALETTE.muted),
+                .color(palette().muted),
         );
         ui.add_space(10.0);
         if purchases.is_empty() {
             Frame::new()
-                .fill(PALETTE.well)
+                .fill(palette().well)
                 .corner_radius(CornerRadius::same(12))
                 .inner_margin(Margin::same(16))
                 .show(ui, |ui| {
@@ -325,14 +325,14 @@ pub fn show_purchases(
                     ui.label(
                         RichText::new(i18n::t(lang, "purchases.empty_title"))
                             .font(medium(14.0))
-                            .color(PALETTE.ink),
+                            .color(palette().ink),
                     );
                     ui.add_space(2.0);
                     ui.add(
                         Label::new(
                             RichText::new(i18n::t(lang, "purchases.empty_body"))
                                 .font(ui_font(13.0))
-                                .color(PALETTE.muted),
+                                .color(palette().muted),
                         )
                         .wrap(),
                     );
@@ -345,7 +345,7 @@ pub fn show_purchases(
                 let amount_text = format_money(purchase.amount_cents, symbol);
                 let amount_width = ui
                     .painter()
-                    .layout_no_wrap(amount_text.clone(), semibold(15.5), PALETTE.ink)
+                    .layout_no_wrap(amount_text.clone(), semibold(15.5), palette().ink)
                     .size()
                     .x;
                 let remove_width = if is_open { 34.0 + 8.0 } else { 0.0 };
@@ -361,14 +361,14 @@ pub fn show_purchases(
                             let label = Label::new(
                                 RichText::new(&purchase.label)
                                     .font(semibold(14.5))
-                                    .color(PALETTE.ink),
+                                    .color(palette().ink),
                             )
                             .truncate();
                             ui.add(label).on_hover_text(&purchase.label);
                             ui.label(
                                 RichText::new(format_date_fr(purchase.added_on))
                                     .font(ui_font(12.5))
-                                    .color(PALETTE.muted),
+                                    .color(palette().muted),
                             );
                         },
                     );
@@ -391,7 +391,7 @@ pub fn show_purchases(
                             Label::new(
                                 RichText::new(amount_text)
                                     .font(semibold(15.5))
-                                    .color(PALETTE.ink),
+                                    .color(palette().ink),
                             )
                             .truncate(),
                         );
@@ -402,7 +402,7 @@ pub fn show_purchases(
             let (rect, _) =
                 ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
             ui.painter()
-                .rect_filled(rect, CornerRadius::same(0), PALETTE.line);
+                .rect_filled(rect, CornerRadius::same(0), palette().line);
             ui.add_space(10.0);
             total_row(
                 ui,

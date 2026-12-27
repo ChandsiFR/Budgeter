@@ -33,8 +33,9 @@ dist\Budgeter.exe
 - **Guide targets** — bills target (default at or under 50% of income) and savings target (default 20%), editable in Settings. Changing them applies to the open month and future months; past months keep their own copy. This is a deliberately simple starting point, not a strict 50/30/20 calculator.
 - **Can I pay this?** — type an amount and get a live Yes/No verdict with what remains or how much you are short. No button to press. “Record purchase” keeps the free number honest after you buy; recorded purchases can be removed again.
 - **Months** — only the latest calendar month is open and editable. When a new month starts, Budgeter creates it from your income lines as they stand, your repeating bills (reset to unpaid), your savings rate and your targets. One-off bills and recorded purchases stay behind. Earlier months are read-only snapshots with their own closed-month notice and a link back to the current month.
+- **Appearance** — **Light**, **Dark** or **Auto** (follows the Windows theme), remembered between launches. The dark theme is its own warm palette — deep green-charcoal paper, cream text, brighter sage buttons, clay bills and honey-gold free money — not inverted colours.
 - **Languages** — English, Français, Español, Deutsch, 简体中文, 日本語, 한국어, العربية, हिन्दी, Bahasa Indonesia, Русский and Português. Changing the language in Settings translates the app's text, month names and errors, and switches the **Quick add** income chips and the **Common bills** chips in the bill dialog to natural budget labels for that language (e.g. Salaire / Aides sociales / Loyer / Électricité). Your already-typed names like `Salary` or `CAF` are never changed automatically — suggestions only fill in a label when you click them.
-- **Settings** — language, currency symbol (1–3 characters, default `€`) and guide targets, plus the path to your data file.
+- **Settings** — appearance, language, currency symbol (1–3 characters, default `€`) and guide targets, plus the path to your data file.
 
 Dates are always shown as **DD/MM/YYYY** (e.g. `05/12/2026`). Amounts use French-style formatting (`1 850,50 €`). The interface text is English.
 
@@ -58,7 +59,7 @@ free remaining  = free before − recorded purchases
 ## Not included (yet)
 
 - The “paste a shop link and calculate fees” feature. It is parked for later: it depends on shops exposing price and payment terms in a form that can be read reliably, so when revisited it will likely confirm the price and let you enter/confirm the fee plan.
-- Bank connections, statement imports, multi-user/cloud sync, mobile, macOS/Linux packaging, non-monthly bill intervals, planning future months, dark theme, auto-translating free text you type (only the built-in suggestions are translated). The rare file-recovery screen stays in English so technical file errors are never mistranslated.
+- Bank connections, statement imports, multi-user/cloud sync, mobile, macOS/Linux packaging, non-monthly bill intervals, planning future months, auto-translating free text you type (only the built-in suggestions are translated). The rare file-recovery screen stays in English so technical file errors are never mistranslated.
 
 ## Development
 
@@ -73,7 +74,7 @@ cargo fmt --check
 cargo build --release                    # target\release\budgeter.exe
 ```
 
-Tests cover money/percent/date parsing and formatting, model validation and invariants, language defaults/backward compatibility, translation completeness and placeholder safety across all 12 languages, budget maths and rounding, month rollover and due-date clamping, atomic storage with backup/refusal/recovery cases, split-bar widths, bill-due parsing, the check-card verdict/copy rules, and headless egui flows (add bill via keyboard, due-day error handling, paid toggle, edit/Esc, delete confirmation defaulting to Cancel, recording purchases from Yes and No, closed-month read-only navigation).
+Tests cover money/percent/date parsing and formatting, model validation and invariants, language and theme defaults/backward compatibility, translation completeness and placeholder safety across all 12 languages, light/dark/auto resolution and runtime theme switching, budget maths and rounding, month rollover and due-date clamping, atomic storage with backup/refusal/recovery cases, split-bar widths, bill-due parsing, the check-card verdict/copy rules, and headless egui flows (add bill via keyboard, due-day error handling, paid toggle, edit/Esc, delete confirmation defaulting to Cancel, recording purchases from Yes and No, closed-month read-only navigation).
 
 ### Dev tools
 
@@ -92,7 +93,7 @@ cargo run --release
 ### Project layout
 
 - `src/model.rs`, `budget.rs`, `lifecycle.rs`, `format.rs`, `storage.rs` — pure domain, formatting and persistence (no UI).
-- `src/theme.rs`, `icons.rs`, `widgets.rs` — custom look and hand-built controls.
+- `src/theme.rs`, `icons.rs`, `widgets.rs` — light/dark palettes, theme resolution, custom look and hand-built controls.
 - `src/i18n.rs`, `src/i18n_data.rs` — languages, translation lookup/templates and the 12-language budget-label suggestions.
 - `src/app.rs`, `src/views/*` — shell, dashboard, settings, bill dialogs and purchase check.
 - `examples/` — style gallery and demo seeder.

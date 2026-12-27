@@ -2,6 +2,7 @@
 
 use crate::format::MAX_AMOUNT_CENTS;
 use crate::i18n::Lang;
+use crate::theme::ThemePref;
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -29,6 +30,8 @@ pub struct Settings {
     pub default_savings_rate_pct: u8,
     #[serde(default)]
     pub language: Lang,
+    #[serde(default)]
+    pub theme: ThemePref,
 }
 
 impl Default for Settings {
@@ -39,6 +42,7 @@ impl Default for Settings {
             default_savings_target_pct: 20,
             default_savings_rate_pct: 20,
             language: Lang::English,
+            theme: ThemePref::Auto,
         }
     }
 }
@@ -324,6 +328,11 @@ impl BudgetData {
     /// untouched; only the app's own text and suggestions change.
     pub fn set_language(&mut self, language: Lang) {
         self.settings.language = language;
+    }
+
+    /// Change Light / Dark / Auto. The UI resolves and applies it next frame.
+    pub fn set_theme(&mut self, theme: ThemePref) {
+        self.settings.theme = theme;
     }
 
     /// Update global currency and target defaults and apply the new targets to
@@ -624,6 +633,9 @@ mod tests {
         assert_eq!(data.settings.language, Lang::English);
         data.set_language(Lang::French);
         assert_eq!(data.settings.language, Lang::French);
+        assert_eq!(data.settings.theme, ThemePref::Auto);
+        data.set_theme(ThemePref::Dark);
+        assert_eq!(data.settings.theme, ThemePref::Dark);
 
         let old_settings = r#"{
             "currency_symbol": "€",
@@ -633,6 +645,7 @@ mod tests {
         }"#;
         let parsed: Settings = serde_json::from_str(old_settings).unwrap();
         assert_eq!(parsed.language, Lang::English);
+        assert_eq!(parsed.theme, ThemePref::Auto);
     }
 
     #[test]

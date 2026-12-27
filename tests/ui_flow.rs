@@ -4,7 +4,7 @@ use budgeter::app::BudgetUi;
 use budgeter::budget::summarize;
 use budgeter::lifecycle::ensure_open_month;
 use budgeter::model::BudgetData;
-use budgeter::theme::{PALETTE, apply_theme, install_fonts};
+use budgeter::theme::{install_fonts, palette, sync};
 use budgeter::views;
 use budgeter::views::bill_dialog::{BillDialogMode, DUE_ERROR};
 use chrono::NaiveDate;
@@ -155,6 +155,7 @@ fn ready_history_state() -> (Context, BudgetUi) {
 }
 
 fn run_frame(ctx: &Context, state: &mut BudgetUi, events: Vec<Event>) {
+    sync(ctx, state.data.settings.theme);
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(SCREEN[0], SCREEN[1]))),
         events,
@@ -163,7 +164,7 @@ fn run_frame(ctx: &Context, state: &mut BudgetUi, events: Vec<Event>) {
     let ctx_for_modals = ctx.clone();
     let mut output = ctx.run_ui(input, |ui| {
         CentralPanel::default()
-            .frame(Frame::NONE.fill(PALETTE.canvas))
+            .frame(Frame::NONE.fill(palette().canvas))
             .show(ui, |ui| {
                 views::dashboard::show(ui, state, today());
                 views::bill_dialog::show(&ctx_for_modals, state, today());
@@ -239,7 +240,6 @@ fn ready_state() -> (Context, BudgetUi) {
 fn setup() -> Context {
     let ctx = Context::default();
     install_fonts(&ctx);
-    apply_theme(&ctx);
     ctx
 }
 

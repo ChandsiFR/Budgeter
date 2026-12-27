@@ -3,7 +3,7 @@
 use crate::app::BudgetUi;
 use crate::i18n::{self, ALL_LANGS, Lang};
 use crate::model::ModelError;
-use crate::theme::{PALETTE, display, medium, ui_font};
+use crate::theme::{ThemePref, display, medium, palette, ui_font};
 use crate::widgets::{
     ButtonKind, button, chip, field_has_error, modal_shell, percent_field, text_field,
 };
@@ -30,6 +30,7 @@ const TARGETS_ERROR: &str = "settings.targets_error";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsDraft {
     pub language: Lang,
+    pub theme: ThemePref,
     pub currency_symbol: String,
     pub bills_target_pct: u8,
     pub savings_target_pct: u8,
@@ -43,6 +44,7 @@ impl SettingsDraft {
         let open = state.data.open_month();
         Self {
             language: state.data.settings.language,
+            theme: state.data.settings.theme,
             currency_symbol: state.data.settings.currency_symbol.clone(),
             bills_target_pct: open.bills_target_pct,
             savings_target_pct: open.savings_target_pct,
@@ -53,7 +55,14 @@ impl SettingsDraft {
 }
 
 fn helper(ui: &mut Ui, text: &str) {
-    ui.add(Label::new(RichText::new(text).font(ui_font(13.0)).color(PALETTE.muted)).wrap());
+    ui.add(
+        Label::new(
+            RichText::new(text)
+                .font(ui_font(13.0))
+                .color(palette().muted),
+        )
+        .wrap(),
+    );
 }
 
 fn error_line(ui: &mut Ui, text: &str) {
@@ -62,14 +71,14 @@ fn error_line(ui: &mut Ui, text: &str) {
         Label::new(
             RichText::new(text)
                 .font(ui_font(13.0))
-                .color(PALETTE.danger_ink),
+                .color(palette().danger_ink),
         )
         .wrap(),
     );
 }
 
 fn field_label(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).font(medium(13.0)).color(PALETTE.ink));
+    ui.label(RichText::new(text).font(medium(13.0)).color(palette().ink));
     ui.add_space(4.0);
 }
 
@@ -88,7 +97,7 @@ pub fn show(ctx: &Context, state: &mut BudgetUi, _today: NaiveDate) {
         ui.label(
             RichText::new(i18n::t(lang, "settings.title"))
                 .font(display(28.0))
-                .color(PALETTE.ink),
+                .color(palette().ink),
         );
         ui.add_space(16.0);
 
@@ -103,6 +112,19 @@ pub fn show(ctx: &Context, state: &mut BudgetUi, _today: NaiveDate) {
         });
         ui.add_space(6.0);
         helper(ui, i18n::t(lang, "settings.language_help"));
+        ui.add_space(14.0);
+
+        field_label(ui, i18n::t(lang, "settings.appearance"));
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+            for pref in ThemePref::ALL {
+                if chip(ui, i18n::t(lang, pref.key()), draft.theme == pref).clicked() {
+                    draft.theme = pref;
+                }
+            }
+        });
+        ui.add_space(6.0);
+        helper(ui, i18n::t(lang, "settings.appearance_help"));
         ui.add_space(14.0);
 
         field_label(ui, i18n::t(lang, "settings.currency"));
@@ -173,7 +195,7 @@ pub fn show(ctx: &Context, state: &mut BudgetUi, _today: NaiveDate) {
 
         field_label(ui, i18n::t(lang, "settings.data_at"));
         Frame::new()
-            .fill(PALETTE.well)
+            .fill(palette().well)
             .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::symmetric(12, 10))
             .show(ui, |ui| {
@@ -185,7 +207,7 @@ pub fn show(ctx: &Context, state: &mut BudgetUi, _today: NaiveDate) {
                     Label::new(
                         RichText::new(&data_path)
                             .font(FontId::monospace(12.5))
-                            .color(PALETTE.ink),
+                            .color(palette().ink),
                     )
                     .wrap(),
                 );
@@ -232,6 +254,7 @@ pub fn show(ctx: &Context, state: &mut BudgetUi, _today: NaiveDate) {
         ) {
             Ok(()) => {
                 state.data.set_language(draft.language);
+                state.data.set_theme(draft.theme);
                 state.mark_dirty();
                 state.settings_dialog = None;
             }
