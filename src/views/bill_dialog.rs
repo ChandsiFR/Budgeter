@@ -1,19 +1,20 @@
 //! Add/edit bill dialog and delete confirmation.
 
 use crate::app::BudgetUi;
+use crate::i18n::{self, Lang};
 use crate::model::{Bill, Cents, Id as RowId, ModelError};
 use crate::theme::{PALETTE, display, medium, ui_font};
 use crate::widgets::{
-    ButtonKind, button, button_with_id, field_has_error, modal_shell, money_field, text_field,
-    toggle,
+    ButtonKind, button, button_with_id, chip, field_has_error, modal_shell, money_field,
+    text_field, toggle,
 };
 use chrono::NaiveDate;
-use eframe::egui::{Align, Context, Id, Key, Label, Layout, RichText, Ui};
+use eframe::egui::{Align, Context, Id, Key, Label, Layout, RichText, Ui, vec2};
 
-pub const DUE_ERROR: &str = "Enter a day from 1 to 31, or leave it blank.";
-const NAME_ERROR: &str = "Give this bill a name (1–40 characters).";
-const AMOUNT_ZERO_ERROR: &str = "Enter an amount above 0.";
-const AMOUNT_TOO_LARGE_ERROR: &str = "That amount is too large.";
+pub const DUE_ERROR: &str = "err.bill_due";
+const NAME_ERROR: &str = "err.bill_name";
+const AMOUNT_ZERO_ERROR: &str = "err.amount_zero";
+const AMOUNT_TOO_LARGE_ERROR: &str = "err.amount_large";
 
 pub fn name_field_id() -> Id {
     Id::unique("bill_dialog_name")
@@ -142,11 +143,12 @@ fn error_line(ui: &mut Ui, text: &str) {
 
 /// Render whichever bill modal is open (form or delete confirmation).
 pub fn show(ctx: &Context, state: &mut BudgetUi, _today: NaiveDate) {
-    show_delete_confirm(ctx, state);
-    show_bill_form(ctx, state);
+    let lang = state.data.settings.language;
+    show_delete_confirm(ctx, state, lang);
+    show_bill_form(ctx, state, lang);
 }
 
-fn show_delete_confirm(ctx: &Context, state: &mut BudgetUi) {
+fn show_delete_confirm(ctx: &Context, state: &mut BudgetUi, lang: Lang) {
     let Some(target) = state.delete_bill.take() else {
         return;
     };
@@ -157,19 +159,16 @@ fn show_delete_confirm(ctx: &Context, state: &mut BudgetUi) {
     }
 
     let copy = if target.repeats {
-        format!(
-            "Delete '{}'? It will be removed from this month and won't appear in future months. Past months keep their copy.",
-            target.name
-        )
+        i18n::tf(lang, "delete.repeat_body", &[("name", &target.name)])
     } else {
-        format!("Delete '{}' from this month?", target.name)
+        i18n::tf(lang, "delete.oneoff_body", &[("name", &target.name)])
     };
 
     let mut cancel_clicked = false;
     let mut confirm_clicked = false;
     let shell = modal_shell(ctx, Id::unique("delete_bill_modal"), 420.0, |ui| {
         ui.label(
-            RichText::new("Delete bill?")
+            RichText::new(i18n::t(lang, "delete.title"))
                 .font(display(28.0))
                 .color(PALETTE.ink),
         );
@@ -177,10 +176,26 @@ fn show_delete_confirm(ctx: &Context, state: &mut BudgetUi) {
         ui.add(Label::new(RichText::new(&copy).font(ui_font(14.5)).color(PALETTE.ink)).wrap());
         ui.add_space(20.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if button_with_id(ui, confirm_id, "Delete", ButtonKind::Danger, true).clicked() {
+            if button_with_id(
+                ui,
+                confirm_id,
+                i18n::t(lang, "common.delete"),
+                ButtonKind::Danger,
+                true,
+            )
+            .clicked()
+            {
                 confirm_clicked = true;
             }
-            if button_with_id(ui, cancel_id, "Cancel", ButtonKind::Ghost, true).clicked() {
+            if button_with_id(
+                ui,
+                cancel_id,
+                i18n::t(lang, "common.cancel"),
+                ButtonKind::Ghost,
+                true,
+            )
+            .clicked()
+            {
                 cancel_clicked = true;
             }
         });
@@ -201,7 +216,7 @@ fn show_delete_confirm(ctx: &Context, state: &mut BudgetUi) {
     }
 }
 
-fn show_bill_form(ctx: &Context, state: &mut BudgetUi) {
+fn show_bill_form(ctx: &Context, state: &mut BudgetUi, lang: Lang) {
     let Some(mut dialog) = state.bill_dialog.take() else {
         return;
     };
@@ -210,12 +225,12 @@ fn show_bill_form(ctx: &Context, state: &mut BudgetUi) {
     let due_id = due_field_id();
 
     let title = match dialog.mode {
-        BillDialogMode::Add => "Add bill",
-        BillDialogMode::Edit(_) => "Edit bill",
+        BillDialogMode::Add => i18n::t(lang, "bill.add_title"),
+        BillDialogMode::Edit(_) => i18n::t(lang, "bill.edit_title"),
     };
     let save_label = match dialog.mode {
-        BillDialogMode::Add => "Add bill",
-        BillDialogMode::Edit(_) => "Save changes",
+        BillDialogMode::Add => i18n::t(lang, "bill.add_title"),
+        BillDialogMode::Edit(_) => i18n::t(lang, "common.save"),
     };
 
     if ctx.memory(|m| m.data.get_temp::<bool>(autofocus_key()).unwrap_or(false)) {
@@ -230,8 +245,14 @@ fn show_bill_form(ctx: &Context, state: &mut BudgetUi) {
         ui.label(RichText::new(title).font(display(28.0)).color(PALETTE.ink));
         ui.add_space(16.0);
 
-        field_label(ui, "Name");
-        let name_response = text_field(ui, name_field_id(), &mut dialog.name, "e.g. Rent", false);
+        field_label(ui, i18n::t(lang, "bill.name"));
+        let name_response = text_field(
+            ui,
+            name_field_id(),
+            &mut dialog.name,
+            i18n::t(lang, "bill.name_hint"),
+            false,
+        );
         if name_response.has_focus() {
             name_focused = true;
         }
@@ -239,11 +260,11 @@ fn show_bill_form(ctx: &Context, state: &mut BudgetUi) {
             dialog.name_error = None;
         }
         if let Some(error) = dialog.name_error {
-            error_line(ui, error);
+            error_line(ui, i18n::t(lang, error));
         }
         ui.add_space(14.0);
 
-        field_label(ui, "Amount");
+        field_label(ui, i18n::t(lang, "common.amount"));
         let amount_error_before = field_has_error(ctx, amount_id);
         let amount_response = money_field(
             ui,
@@ -262,12 +283,18 @@ fn show_bill_form(ctx: &Context, state: &mut BudgetUi) {
             && !field_has_error(ctx, amount_id)
             && let Some(error) = dialog.amount_error
         {
-            error_line(ui, error);
+            error_line(ui, i18n::t(lang, error));
         }
         ui.add_space(14.0);
 
-        field_label(ui, "Due day (optional)");
-        let due_response = text_field(ui, due_id, &mut dialog.due_day_text, "e.g. 5", false);
+        field_label(ui, i18n::t(lang, "bill.due"));
+        let due_response = text_field(
+            ui,
+            due_id,
+            &mut dialog.due_day_text,
+            i18n::t(lang, "bill.due_hint"),
+            false,
+        );
         if due_response.changed()
             && dialog.due_error.is_some()
             && parse_due_day(&dialog.due_day_text).is_ok()
@@ -275,27 +302,45 @@ fn show_bill_form(ctx: &Context, state: &mut BudgetUi) {
             dialog.due_error = None;
         }
         if let Some(error) = dialog.due_error {
-            error_line(ui, error);
+            error_line(ui, i18n::t(lang, error));
         }
         ui.add_space(14.0);
 
-        let _ = toggle(ui, &mut dialog.repeats, "Repeats every month");
+        let _ = toggle(ui, &mut dialog.repeats, i18n::t(lang, "bill.repeats"));
         ui.add_space(6.0);
         helper(
             ui,
             if dialog.repeats {
-                "Copied into each new month. Changes apply here and become the default for future months."
+                i18n::t(lang, "bill.repeats_help")
             } else {
-                "Only in this month."
+                i18n::t(lang, "bill.oneoff_help")
             },
         );
+
+        ui.add_space(14.0);
+        ui.label(
+            RichText::new(i18n::t(lang, "bill.common_bills"))
+                .font(ui_font(12.0))
+                .color(PALETTE.muted),
+        );
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for suggestion in i18n::bill_suggestions(lang) {
+                if chip(ui, suggestion, false).clicked() {
+                    dialog.name = (*suggestion).to_string();
+                    dialog.name_error = None;
+                    ctx.memory_mut(|m| m.request_focus(amount_id));
+                }
+            }
+        });
 
         ui.add_space(20.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if button(ui, save_label, ButtonKind::Primary, true).clicked() {
                 save_clicked = true;
             }
-            if button(ui, "Cancel", ButtonKind::Ghost, true).clicked() {
+            if button(ui, i18n::t(lang, "common.cancel"), ButtonKind::Ghost, true).clicked() {
                 cancel_clicked = true;
             }
         });

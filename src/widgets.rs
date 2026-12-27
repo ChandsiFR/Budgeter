@@ -1,6 +1,7 @@
 //! Custom-painted controls for Budgeter's "quiet money desk" look.
 
 use crate::format::{MoneyError, format_money_plain, parse_money_cents, parse_percent};
+use crate::i18n;
 use crate::icons::{Icon, paint_icon};
 use crate::model::Cents;
 use crate::theme::{PALETTE, medium, semibold, ui_font};
@@ -8,6 +9,13 @@ use eframe::egui::{
     self, Align2, Color32, Context, CornerRadius, CursorIcon, Frame, Id, InnerResponse, Label,
     Layout, Margin, Response, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, vec2,
 };
+
+const ERR_AMOUNT_EMPTY: &str = "err.amount_empty";
+const ERR_AMOUNT_ZERO: &str = "err.amount_zero";
+const ERR_AMOUNT_DECIMALS: &str = "err.amount_decimals";
+const ERR_AMOUNT_LARGE: &str = "err.amount_large";
+const ERR_AMOUNT_INVALID: &str = "err.amount_invalid";
+const ERR_PERCENT_INVALID: &str = "err.percent_invalid";
 
 const BUTTON_HEIGHT: f32 = 40.0;
 const ICON_BUTTON_SIZE: f32 = 34.0;
@@ -340,6 +348,63 @@ pub fn button_with_icon(
     paint_button(ui, label, Some(icon), None, kind, enabled, None)
 }
 
+/// Compact pill button for suggestions and language choices. `selected`
+/// switches it to the filled primary style.
+pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
+    let font = medium(13.0);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font.clone(), PALETTE.ink);
+    let width = (galley.size().x + 24.0).max(44.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
+    if response.clicked() {
+        response.request_focus();
+    }
+    let hovered = response.hovered() || response.has_focus();
+    let pressed = response.is_pointer_button_down_on();
+    let (fill, stroke, text_color) = if selected {
+        (
+            if pressed {
+                Color32::from_rgb(0x12, 0x3A, 0x2F)
+            } else if response.hovered() {
+                PALETTE.primary_hover
+            } else {
+                PALETTE.primary
+            },
+            Stroke::new(1.0, PALETTE.primary),
+            PALETTE.hero_ink,
+        )
+    } else if pressed {
+        (
+            Color32::from_rgb(0xC2, 0xD9, 0xCE),
+            Stroke::new(1.0, PALETTE.primary),
+            PALETTE.ink,
+        )
+    } else if hovered {
+        (
+            PALETTE.primary_soft,
+            Stroke::new(1.0, PALETTE.primary),
+            PALETTE.ink,
+        )
+    } else {
+        (PALETTE.surface, Stroke::new(1.0, PALETTE.line), PALETTE.ink)
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(15), fill);
+    painter.rect_stroke(rect, CornerRadius::same(15), stroke, StrokeKind::Inside);
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        label,
+        font,
+        text_color,
+    );
+    if response.has_focus() {
+        paint_focus_ring(ui, rect, 15);
+    }
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
 pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, enabled: bool, dark: bool) -> Response {
     let sense = if enabled {
         Sense::click()
@@ -646,12 +711,12 @@ pub fn money_field(
                         draft.last_value = 0;
                         draft.error = None;
                     } else {
-                        draft.error = Some("Enter an amount.");
+                        draft.error = Some(ERR_AMOUNT_EMPTY);
                     }
                 } else {
                     match parse_money_cents(&draft.text) {
                         Ok(value) if value == 0 && !allow_zero => {
-                            draft.error = Some("Enter an amount above 0.");
+                            draft.error = Some(ERR_AMOUNT_ZERO);
                         }
                         Ok(value) => {
                             *cents = value;
@@ -659,15 +724,9 @@ pub fn money_field(
                             draft.error = None;
                         }
                         Err(MoneyError::Empty) => draft.error = Some("Enter an amount."),
-                        Err(MoneyError::TooManyDecimals) => {
-                            draft.error = Some("Use at most 2 decimals.")
-                        }
-                        Err(MoneyError::TooLarge) => {
-                            draft.error = Some("That amount is too large.")
-                        }
-                        Err(MoneyError::Invalid) => {
-                            draft.error = Some("Use a number like 520 or 520,50.")
-                        }
+                        Err(MoneyError::TooManyDecimals) => draft.error = Some(ERR_AMOUNT_DECIMALS),
+                        Err(MoneyError::TooLarge) => draft.error = Some(ERR_AMOUNT_LARGE),
+                        Err(MoneyError::Invalid) => draft.error = Some(ERR_AMOUNT_INVALID),
                     }
                 }
             }
@@ -678,8 +737,9 @@ pub fn money_field(
             }
 
             if let Some(error) = draft.error {
+                let message = i18n::t(i18n::current(ui.ctx()), error);
                 ui.add(
-                    Label::new(RichText::new(error).font(ui_font(13.0)).color(look.error)).wrap(),
+                    Label::new(RichText::new(message).font(ui_font(13.0)).color(look.error)).wrap(),
                 );
             } else if response.has_focus() {
                 paint_field_focus(ui, frame.response.rect, look.focus_border);
@@ -762,7 +822,7 @@ pub fn percent_field(ui: &mut Ui, id: Id, value: &mut u8, width: f32, dark: bool
                         draft.error = None;
                     }
                     Err(_) => {
-                        draft.error = Some("Use a whole number from 0 to 100.");
+                        draft.error = Some(ERR_PERCENT_INVALID);
                     }
                 }
             }
@@ -773,8 +833,9 @@ pub fn percent_field(ui: &mut Ui, id: Id, value: &mut u8, width: f32, dark: bool
             }
 
             if let Some(error) = draft.error {
+                let message = i18n::t(i18n::current(ui.ctx()), error);
                 ui.add(
-                    Label::new(RichText::new(error).font(ui_font(13.0)).color(look.error)).wrap(),
+                    Label::new(RichText::new(message).font(ui_font(13.0)).color(look.error)).wrap(),
                 );
             } else if response.has_focus() {
                 paint_field_focus(ui, frame.response.rect, look.focus_border);

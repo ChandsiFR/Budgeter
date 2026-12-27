@@ -5,6 +5,7 @@ use crate::budget::{
     Affordability, MonthSummary, check_purchase, record_purchase_available, summarize,
 };
 use crate::format::{format_date_fr, format_money};
+use crate::i18n::{self, Lang};
 use crate::icons::Icon;
 use crate::model::Cents;
 use crate::theme::{PALETTE, medium, semibold, ui_font};
@@ -15,8 +16,6 @@ use chrono::NaiveDate;
 use eframe::egui::{
     self, Align, Color32, CornerRadius, Frame, Id, Label, Layout, Margin, RichText, Ui,
 };
-
-const NEUTRAL_PROMPT: &str = "Type an amount to check it against what's left this month.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CheckOutcome {
@@ -71,11 +70,12 @@ pub fn record_button_visible(amount_cents: Cents, summary: &MonthSummary) -> boo
     record_purchase_available(summary.income_total, amount_cents)
 }
 
-/// Trimmed label, defaulting to "Purchase" and capped at 40 characters.
-pub fn purchase_label(raw: &str) -> String {
+/// Trimmed label, defaulting to the localised "Purchase" and capped at 40
+/// characters.
+pub fn purchase_label(raw: &str, lang: Lang) -> String {
     let trimmed = raw.trim();
     let text = if trimmed.is_empty() {
-        "Purchase"
+        i18n::t(lang, "purchase.default")
     } else {
         trimmed
     };
@@ -86,6 +86,7 @@ pub fn purchase_label(raw: &str) -> String {
 pub fn verdict_copy(
     outcome: &CheckOutcome,
     amount_cents: Cents,
+    lang: Lang,
     symbol: &str,
 ) -> Option<(VerdictTone, &'static str, String)> {
     let amount = format_money(amount_cents, symbol);
@@ -93,15 +94,19 @@ pub fn verdict_copy(
         CheckOutcome::Neutral => None,
         CheckOutcome::NeedsIncome => Some((
             VerdictTone::Info,
-            "Add your income first",
-            "Add this month's income first, then I can tell you.".to_string(),
+            i18n::t(lang, "check.needs_income_headline"),
+            i18n::t(lang, "check.needs_income_body").to_string(),
         )),
         CheckOutcome::Yes { remaining_after } => Some((
             VerdictTone::Yes,
-            "Yes, you can pay this.",
-            format!(
-                "After {amount}, you'd still have {} free this month.",
-                format_money(*remaining_after, symbol)
+            i18n::t(lang, "check.yes_headline"),
+            i18n::tf(
+                lang,
+                "check.yes_body",
+                &[
+                    ("amount", &amount),
+                    ("remaining", &format_money(*remaining_after, symbol)),
+                ],
             ),
         )),
         CheckOutcome::No {
@@ -110,11 +115,15 @@ pub fn verdict_copy(
             already_over: false,
         } => Some((
             VerdictTone::No,
-            "Not this month.",
-            format!(
-                "You're {} short. {} is free and this costs {amount}.",
-                format_money(*shortfall, symbol),
-                format_money(*free_remaining, symbol)
+            i18n::t(lang, "check.no_headline"),
+            i18n::tf(
+                lang,
+                "check.no_body",
+                &[
+                    ("shortfall", &format_money(*shortfall, symbol)),
+                    ("free", &format_money(*free_remaining, symbol)),
+                    ("amount", &amount),
+                ],
             ),
         )),
         CheckOutcome::No {
@@ -123,11 +132,14 @@ pub fn verdict_copy(
             already_over: true,
         } => Some((
             VerdictTone::No,
-            "Not right now.",
-            format!(
-                "You're already {} over after bills and savings. This would put you {} short.",
-                format_money(-*free_remaining, symbol),
-                format_money(*shortfall, symbol)
+            i18n::t(lang, "check.over_headline"),
+            i18n::tf(
+                lang,
+                "check.over_body",
+                &[
+                    ("over", &format_money(-*free_remaining, symbol)),
+                    ("shortfall", &format_money(*shortfall, symbol)),
+                ],
             ),
         )),
     }
@@ -156,6 +168,7 @@ fn verdict_panel(ui: &mut Ui, bg: Color32, fg: Color32, headline: &str, body: &s
 
 /// "Can I pay this?" card (open month only).
 pub fn show_check(ui: &mut Ui, state: &mut BudgetUi, today: NaiveDate) {
+    let lang = state.data.settings.language;
     let symbol = state.data.settings.currency_symbol.clone();
     let summary = summarize(state.data.open_month());
     let amount_id = amount_field_id();
@@ -163,23 +176,29 @@ pub fn show_check(ui: &mut Ui, state: &mut BudgetUi, today: NaiveDate) {
 
     Card::new().show(ui, |ui| {
         ui.label(
-            RichText::new("CAN I PAY THIS?")
+            RichText::new(i18n::t(lang, "check.kicker"))
                 .font(semibold(11.5))
                 .color(PALETTE.muted),
         );
         ui.add_space(4.0);
         ui.label(
-            RichText::new("Test a purchase against what's left this month.")
+            RichText::new(i18n::t(lang, "check.subtitle"))
                 .font(ui_font(13.0))
                 .color(PALETTE.muted),
         );
         ui.add_space(14.0);
 
-        field_label(ui, "What is it? (optional)");
-        let _ = text_field(ui, label_id, &mut state.check_label, "Dishwasher", false);
+        field_label(ui, i18n::t(lang, "check.what"));
+        let _ = text_field(
+            ui,
+            label_id,
+            &mut state.check_label,
+            i18n::t(lang, "check.hint"),
+            false,
+        );
         ui.add_space(14.0);
 
-        field_label(ui, "Amount");
+        field_label(ui, i18n::t(lang, "common.amount"));
         let _ = money_field(
             ui,
             amount_id,
@@ -198,14 +217,14 @@ pub fn show_check(ui: &mut Ui, state: &mut BudgetUi, today: NaiveDate) {
             check_outcome(state.check_amount_cents, &summary)
         };
 
-        match verdict_copy(&outcome, state.check_amount_cents, &symbol) {
+        match verdict_copy(&outcome, state.check_amount_cents, lang, &symbol) {
             None => {
                 verdict_panel(
                     ui,
                     PALETTE.well,
                     PALETTE.muted,
-                    "Can I pay this?",
-                    NEUTRAL_PROMPT,
+                    i18n::t(lang, "check.neutral_headline"),
+                    i18n::t(lang, "check.neutral_prompt"),
                 );
             }
             Some((tone, headline, body)) => {
@@ -226,8 +245,8 @@ pub fn show_check(ui: &mut Ui, state: &mut BudgetUi, today: NaiveDate) {
                 _ => ButtonKind::Primary,
             };
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if button(ui, "Record purchase", kind, true).clicked() {
-                    let label = purchase_label(&state.check_label);
+                if button(ui, i18n::t(lang, "check.record"), kind, true).clicked() {
+                    let label = purchase_label(&state.check_label, lang);
                     let id = state.data.alloc_id();
                     match state.data.open_month_mut().add_purchase(
                         id,
@@ -282,12 +301,13 @@ pub fn show_purchases(
     symbol: &str,
     is_open: bool,
 ) {
+    let lang = state.data.settings.language;
     let purchases = state.data.months[idx].purchases.clone();
     let mut remove_id: Option<u64> = None;
 
     Card::new().show(ui, |ui| {
         ui.label(
-            RichText::new("RECORDED PURCHASES")
+            RichText::new(i18n::t(lang, "purchases.title"))
                 .font(semibold(11.5))
                 .color(PALETTE.muted),
         );
@@ -303,18 +323,16 @@ pub fn show_purchases(
                         ui.set_min_width(available);
                     }
                     ui.label(
-                        RichText::new("Nothing recorded yet.")
+                        RichText::new(i18n::t(lang, "purchases.empty_title"))
                             .font(medium(14.0))
                             .color(PALETTE.ink),
                     );
                     ui.add_space(2.0);
                     ui.add(
                         Label::new(
-                            RichText::new(
-                                "When you buy something, record it here to keep the free number honest.",
-                            )
-                            .font(ui_font(13.0))
-                            .color(PALETTE.muted),
+                            RichText::new(i18n::t(lang, "purchases.empty_body"))
+                                .font(ui_font(13.0))
+                                .color(PALETTE.muted),
                         )
                         .wrap(),
                     );
@@ -356,8 +374,14 @@ pub fn show_purchases(
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if is_open {
-                            if icon_button(ui, Icon::Close, "Remove purchase", true, false)
-                                .clicked()
+                            if icon_button(
+                                ui,
+                                Icon::Close,
+                                i18n::t(lang, "tooltip.remove_purchase"),
+                                true,
+                                false,
+                            )
+                            .clicked()
                             {
                                 remove_id = Some(purchase.id);
                             }
@@ -380,7 +404,12 @@ pub fn show_purchases(
             ui.painter()
                 .rect_filled(rect, CornerRadius::same(0), PALETTE.line);
             ui.add_space(10.0);
-            total_row(ui, "Recorded total", summary.purchases_total, symbol);
+            total_row(
+                ui,
+                i18n::t(lang, "purchases.total"),
+                summary.purchases_total,
+                symbol,
+            );
         }
     });
 
@@ -453,13 +482,16 @@ mod tests {
         let worked = worked_summary();
         assert_eq!(check_outcome(0, &worked), CheckOutcome::Neutral);
         assert!(!record_button_visible(0, &worked));
-        assert_eq!(verdict_copy(&CheckOutcome::Neutral, 52000, "€"), None);
+        assert_eq!(
+            verdict_copy(&CheckOutcome::Neutral, 52000, Lang::English, "€"),
+            None
+        );
 
         let no_income = summarize(&month_with(&[0], &[("Rent", 50000)], 20, 50, 20));
         assert_eq!(check_outcome(52000, &no_income), CheckOutcome::NeedsIncome);
         assert!(!record_button_visible(52000, &no_income));
         assert_eq!(
-            verdict_copy(&CheckOutcome::NeedsIncome, 52000, "€"),
+            verdict_copy(&CheckOutcome::NeedsIncome, 52000, Lang::English, "€"),
             Some((
                 VerdictTone::Info,
                 "Add your income first",
@@ -479,7 +511,7 @@ mod tests {
             }
         );
         assert_eq!(
-            verdict_copy(&yes, 52000, "€"),
+            verdict_copy(&yes, 52000, Lang::English, "€"),
             Some((
                 VerdictTone::Yes,
                 "Yes, you can pay this.",
@@ -515,7 +547,7 @@ mod tests {
             }
         );
         assert_eq!(
-            verdict_copy(&no, 52000, "€"),
+            verdict_copy(&no, 52000, Lang::English, "€"),
             Some((
                 VerdictTone::No,
                 "Not this month.",
@@ -542,7 +574,7 @@ mod tests {
             }
         );
         assert_eq!(
-            verdict_copy(&outcome, 5000, "€"),
+            verdict_copy(&outcome, 5000, Lang::English, "€"),
             Some((
                 VerdictTone::No,
                 "Not right now.",
@@ -581,12 +613,12 @@ mod tests {
 
     #[test]
     fn purchase_label_rules() {
-        assert_eq!(purchase_label("   "), "Purchase");
-        assert_eq!(purchase_label(" Dishwasher "), "Dishwasher");
+        assert_eq!(purchase_label("   ", Lang::English), "Purchase");
+        assert_eq!(purchase_label(" Dishwasher ", Lang::English), "Dishwasher");
         let fifty = "a".repeat(50);
-        assert_eq!(purchase_label(&fifty), "a".repeat(40));
+        assert_eq!(purchase_label(&fifty, Lang::English), "a".repeat(40));
         let unicode = "é".repeat(45);
-        assert_eq!(purchase_label(&unicode).chars().count(), 40);
+        assert_eq!(purchase_label(&unicode, Lang::English).chars().count(), 40);
     }
 
     #[test]
