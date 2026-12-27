@@ -1,7 +1,7 @@
 //! Application shell: startup, recovery screen, month tick and save loop.
 
 use crate::i18n::{self, Lang};
-use crate::lifecycle::{MonthChange, ensure_open_month};
+use crate::lifecycle::{MonthChange, can_start_next_month, ensure_open_month};
 use crate::model::{BudgetData, Cents};
 use crate::storage::{self, LoadNotice, LoadOutcome};
 use crate::theme::{ThemePref, display, install_fonts, medium, palette, semibold, sync, ui_font};
@@ -34,6 +34,7 @@ pub struct BudgetUi {
     pub settings_dialog: Option<SettingsDraft>,
     pub bill_dialog: Option<BillDialog>,
     pub delete_bill: Option<DeleteBill>,
+    pub start_next_open: bool,
     pub check_label: String,
     pub check_amount_cents: Cents,
 }
@@ -56,22 +57,42 @@ impl BudgetUi {
     pub fn check_month(&mut self, today: NaiveDate, lang: Lang) -> bool {
         match ensure_open_month(&mut self.data, today) {
             MonthChange::RolledOver { new_key } => {
-                self.selected_idx = self.open_idx();
-                let label = i18n::month_label(lang, &new_key);
-                self.banners.push(Banner {
-                    kind: BannerKind::Info,
-                    text: i18n::tf(lang, "banner.rollover", &[("month", &label)]),
-                });
-                self.needs_save = true;
-                self.settings_dialog = None;
-                self.bill_dialog = None;
-                self.delete_bill = None;
-                self.check_label.clear();
-                self.check_amount_cents = 0;
+                self.enter_new_month(&new_key, lang, "banner.rollover");
                 true
             }
             MonthChange::Initialized | MonthChange::None => false,
         }
+    }
+
+    /// Close the open month early and open the next calendar month. Allowed only
+    /// while the open month is the real current month; returns true if a month
+    /// was created.
+    pub fn start_next_month(&mut self, today: NaiveDate, lang: Lang) -> bool {
+        self.start_next_open = false;
+        if !can_start_next_month(&self.data, today) {
+            return false;
+        }
+        let Some(new_key) = crate::lifecycle::start_next_month(&mut self.data) else {
+            return false;
+        };
+        self.enter_new_month(&new_key, lang, "banner.started");
+        true
+    }
+
+    fn enter_new_month(&mut self, new_key: &str, lang: Lang, banner_key: &'static str) {
+        self.selected_idx = self.open_idx();
+        let label = i18n::month_label(lang, new_key);
+        self.banners.push(Banner {
+            kind: BannerKind::Info,
+            text: i18n::tf(lang, banner_key, &[("month", &label)]),
+        });
+        self.needs_save = true;
+        self.settings_dialog = None;
+        self.bill_dialog = None;
+        self.delete_bill = None;
+        self.start_next_open = false;
+        self.check_label.clear();
+        self.check_amount_cents = 0;
     }
 }
 
@@ -111,6 +132,7 @@ impl BudgeterApp {
                     settings_dialog: None,
                     bill_dialog: None,
                     delete_bill: None,
+                    start_next_open: false,
                     check_label: String::new(),
                     check_amount_cents: 0,
                 }))
@@ -130,6 +152,7 @@ impl BudgeterApp {
                     settings_dialog: None,
                     bill_dialog: None,
                     delete_bill: None,
+                    start_next_open: false,
                     check_label: String::new(),
                     check_amount_cents: 0,
                 };
@@ -290,6 +313,7 @@ impl eframe::App for BudgeterApp {
                     let ctx = ui.ctx().clone();
                     views::bill_dialog::show(&ctx, state, today);
                     views::settings_dialog::show(&ctx, state, today);
+                    views::start_next_dialog::show(&ctx, state, today);
 
                     if state.needs_save {
                         match storage::save(&state.storage_path, &state.data) {

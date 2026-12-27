@@ -19,6 +19,14 @@ pub fn lookup(lang: Lang, key: &str) -> Option<&'static str> {
 
 fn en(key: &str) -> Option<&'static str> {
     match key {
+        "month.start_next" => Some("Start next month"),
+        "month.start_next_tooltip" => Some("Close {current} and start {next}"),
+        "start_next.title" => Some("Start {month}?"),
+        "start_next.body" => Some(
+            "{current} will be closed and become read-only. Your income lines, repeating bills (all unpaid), savings rate and targets carry over to {month}. One-off bills and recorded purchases stay in {current}.",
+        ),
+        "start_next.confirm" => Some("Start {month}"),
+        "banner.started" => Some("{month} is now open."),
         "settings.appearance" => Some("Appearance"),
         "settings.appearance_help" => Some("Light, Dark, or Auto to follow Windows."),
         "theme.light" => Some("Light"),
@@ -183,6 +191,14 @@ fn en(key: &str) -> Option<&'static str> {
 
 fn fr(key: &str) -> Option<&'static str> {
     match key {
+        "month.start_next" => Some("Commencer le mois suivant"),
+        "month.start_next_tooltip" => Some("Clôturer {current} et commencer {next}"),
+        "start_next.title" => Some("Commencer {month} ?"),
+        "start_next.body" => Some(
+            "{current} sera clôturé et passera en lecture seule. Vos revenus, factures récurrentes (toutes impayées), taux d'épargne et objectifs sont reportés sur {month}. Les factures ponctuelles et achats enregistrés restent dans {current}.",
+        ),
+        "start_next.confirm" => Some("Commencer {month}"),
+        "banner.started" => Some("{month} est maintenant ouvert."),
         "settings.appearance" => Some("Apparence"),
         "settings.appearance_help" => Some("Clair, Sombre, ou Auto pour suivre Windows."),
         "theme.light" => Some("Clair"),
@@ -357,6 +373,14 @@ fn fr(key: &str) -> Option<&'static str> {
 
 fn es(key: &str) -> Option<&'static str> {
     match key {
+        "month.start_next" => Some("Empezar el mes siguiente"),
+        "month.start_next_tooltip" => Some("Cerrar {current} y empezar {next}"),
+        "start_next.title" => Some("¿Empezar {month}?"),
+        "start_next.body" => Some(
+            "{current} se cerrará y quedará en solo lectura. Tus ingresos, facturas recurrentes (todas sin pagar), tasa de ahorro y objetivos pasan a {month}. Las facturas puntuales y compras registradas se quedan en {current}.",
+        ),
+        "start_next.confirm" => Some("Empezar {month}"),
+        "banner.started" => Some("{month} ya está abierto."),
         "settings.appearance" => Some("Apariencia"),
         "settings.appearance_help" => Some("Claro, Oscuro o Automático para seguir a Windows."),
         "theme.light" => Some("Claro"),
@@ -521,6 +545,14 @@ fn es(key: &str) -> Option<&'static str> {
 
 fn de(key: &str) -> Option<&'static str> {
     match key {
+        "month.start_next" => Some("Nächsten Monat starten"),
+        "month.start_next_tooltip" => Some("{current} abschließen und {next} starten"),
+        "start_next.title" => Some("{month} starten?"),
+        "start_next.body" => Some(
+            "{current} wird geschlossen und ist danach schreibgeschützt. Dein Einkommen, deine wiederkehrenden Rechnungen (alle offen), deine Sparquote und Ziele werden in {month} übernommen. Einmalige Rechnungen und erfasste Ausgaben bleiben in {current}.",
+        ),
+        "start_next.confirm" => Some("{month} starten"),
+        "banner.started" => Some("{month} ist jetzt geöffnet."),
         "settings.appearance" => Some("Darstellung"),
         "settings.appearance_help" => Some("Hell, Dunkel oder Automatisch, um Windows zu folgen."),
         "theme.light" => Some("Hell"),
@@ -693,6 +725,14 @@ fn de(key: &str) -> Option<&'static str> {
 
 fn zh(key: &str) -> Option<&'static str> {
     match key {
+        "month.start_next" => Some("开始下个月"),
+        "month.start_next_tooltip" => Some("关闭 {current} 并开始 {next}"),
+        "start_next.title" => Some("开始 {month}？"),
+        "start_next.body" => Some(
+            "{current} 将被关闭并变为只读。你的收入、固定账单（全部重置为未付）、储蓄比例和目标会带入 {month}。一次性账单和已记录消费留在 {current}。",
+        ),
+        "start_next.confirm" => Some("开始 {month}"),
+        "banner.started" => Some("{month} 现已开始。"),
         "settings.appearance" => Some("外观"),
         "settings.appearance_help" => Some("浅色、深色，或跟随 Windows 自动切换。"),
         "theme.light" => Some("浅色"),
@@ -837,6 +877,14 @@ fn zh(key: &str) -> Option<&'static str> {
 
 fn ja(key: &str) -> Option<&'static str> {
     match key {
+        "month.start_next" => Some("次の月を始める"),
+        "month.start_next_tooltip" => Some("{current} を閉じて {next} を始める"),
+        "start_next.title" => Some("{month} を始めますか？"),
+        "start_next.body" => Some(
+            "{current} は閉じられ、閲覧のみになります。収入、毎月の請求書（すべて未払いにリセット）、貯蓄率、目標は {month} に引き継がれます。単発の請求書と記録した購入は {current} に残ります。",
+        ),
+        "start_next.confirm" => Some("{month} を始める"),
+        "banner.started" => Some("{month} が開かれました。"),
         "settings.appearance" => Some("外観"),
         "settings.appearance_help" => Some("ライト、ダーク、または Windows に合わせて自動。"),
         "theme.light" => Some("ライト"),
@@ -995,6 +1043,14 @@ fn ja(key: &str) -> Option<&'static str> {
 
 fn ko(key: &str) -> Option<&'static str> {
     match key {
+        "month.start_next" => Some("다음 달 시작"),
+        "month.start_next_tooltip" => Some("{current} 닫고 {next} 시작"),
+        "start_next.title" => Some("{month} 시작할까요?"),
+        "start_next.body" => Some(
+            "이 달({current})이 닫히고 읽기 전용이 돼요. 수입, 반복 청구서(모두 미납으로 초기화), 저축률, 목표는 {month}에 그대로 이어져요. 일회성 청구서와 기록한 구매는 이 달({current})에 남아요.",
+        ),
+        "start_next.confirm" => Some("{month} 시작"),
+        "banner.started" => Some("{month} 예산이 열렸어요."),
         "settings.appearance" => Some("화면 모드"),
         "settings.appearance_help" => Some("라이트, 다크, 또는 Windows 설정에 맞춰 자동."),
         "theme.light" => Some("라이트"),
@@ -1153,6 +1209,14 @@ fn ko(key: &str) -> Option<&'static str> {
 
 fn ar(key: &str) -> Option<&'static str> {
     match key {
+        "month.start_next" => Some("بدء الشهر التالي"),
+        "month.start_next_tooltip" => Some("إغلاق {current} وبدء {next}"),
+        "start_next.title" => Some("بدء {month}؟"),
+        "start_next.body" => Some(
+            "سيُغلق {current} ويصبح للقراءة فقط. ستنتقل دخلك وفواتيرك المتكررة (جميعها غير مدفوعة) ونسبة ادخارك وأهدافك إلى {month}. أما الفواتير لمرة واحدة والمشتريات المسجلة فتبقى في {current}.",
+        ),
+        "start_next.confirm" => Some("بدء {month}"),
+        "banner.started" => Some("{month} مفتوح الآن."),
         "settings.appearance" => Some("المظهر"),
         "settings.appearance_help" => Some("فاتح أو داكن أو تلقائي لمتابعة إعدادات Windows."),
         "theme.light" => Some("فاتح"),
@@ -1305,6 +1369,14 @@ fn ar(key: &str) -> Option<&'static str> {
 
 fn hi(key: &str) -> Option<&'static str> {
     match key {
+        "month.start_next" => Some("अगला महीना शुरू करें"),
+        "month.start_next_tooltip" => Some("{current} बंद करें और {next} शुरू करें"),
+        "start_next.title" => Some("{month} शुरू करें?"),
+        "start_next.body" => Some(
+            "{current} बंद हो जाएगा और केवल पढ़ने के लिए रहेगा। आपकी आय, आवर्ती बिल (सभी का भुगतान बाकी), बचत दर और लक्ष्य {month} में चले जाएँगे। एक बार वाले बिल और दर्ज खरीदारी {current} में रहेंगी।",
+        ),
+        "start_next.confirm" => Some("{month} शुरू करें"),
+        "banner.started" => Some("{month} अब खुला है।"),
         "settings.appearance" => Some("दिखावट"),
         "settings.appearance_help" => Some("लाइट, डार्क, या Windows का अनुसरण करने के लिए ऑटो।"),
         "theme.light" => Some("लाइट"),
@@ -1459,6 +1531,14 @@ fn hi(key: &str) -> Option<&'static str> {
 
 fn id(key: &str) -> Option<&'static str> {
     match key {
+        "month.start_next" => Some("Mulai bulan berikutnya"),
+        "month.start_next_tooltip" => Some("Tutup {current} dan mulai {next}"),
+        "start_next.title" => Some("Mulai {month}?"),
+        "start_next.body" => Some(
+            "{current} akan ditutup dan menjadi hanya-baca. Pemasukan, tagihan berulang (semua belum dibayar), tingkat tabungan, dan target Anda dibawa ke {month}. Tagihan sekali dan pembelian tercatat tetap di {current}.",
+        ),
+        "start_next.confirm" => Some("Mulai {month}"),
+        "banner.started" => Some("{month} sekarang terbuka."),
         "settings.appearance" => Some("Tampilan"),
         "settings.appearance_help" => Some("Terang, Gelap, atau Otomatis mengikuti Windows."),
         "theme.light" => Some("Terang"),
@@ -1627,6 +1707,14 @@ fn id(key: &str) -> Option<&'static str> {
 
 fn ru(key: &str) -> Option<&'static str> {
     match key {
+        "month.start_next" => Some("Начать следующий месяц"),
+        "month.start_next_tooltip" => Some("Закрыть {current} и начать {next}"),
+        "start_next.title" => Some("Начать {month}?"),
+        "start_next.body" => Some(
+            "{current} будет закрыт и станет доступен только для чтения. Ваши доходы, регулярные счета (все неоплаченные), норма сбережений и цели переносятся в {month}. Разовые счета и учтённые покупки остаются в {current}.",
+        ),
+        "start_next.confirm" => Some("Начать {month}"),
+        "banner.started" => Some("{month} теперь открыт."),
         "settings.appearance" => Some("Оформление"),
         "settings.appearance_help" => Some("Светлая, тёмная или авто — как в Windows."),
         "theme.light" => Some("Светлая"),
@@ -1795,6 +1883,14 @@ fn ru(key: &str) -> Option<&'static str> {
 
 fn pt(key: &str) -> Option<&'static str> {
     match key {
+        "month.start_next" => Some("Iniciar o próximo mês"),
+        "month.start_next_tooltip" => Some("Fechar {current} e iniciar {next}"),
+        "start_next.title" => Some("Iniciar {month}?"),
+        "start_next.body" => Some(
+            "{current} será fechado e ficará somente para leitura. Sua renda, contas recorrentes (todas não pagas), taxa de poupança e metas passam para {month}. Contas pontuais e compras registradas ficam em {current}.",
+        ),
+        "start_next.confirm" => Some("Iniciar {month}"),
+        "banner.started" => Some("{month} agora está aberto."),
         "settings.appearance" => Some("Aparência"),
         "settings.appearance_help" => Some("Claro, Escuro ou Automático para seguir o Windows."),
         "theme.light" => Some("Claro"),
