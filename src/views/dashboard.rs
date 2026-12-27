@@ -3,16 +3,17 @@
 use crate::app::BudgetUi;
 use crate::budget::{MonthSummary, TargetState, summarize};
 use crate::format::{format_date_fr, format_money};
+use crate::i18n::{self, Lang};
 use crate::icons::{Icon, paint_icon};
-use crate::lifecycle::{due_date, format_month_label};
+use crate::lifecycle::due_date;
 use crate::model::Bill;
 use crate::theme::{PALETTE, display, medium, semibold, ui_font};
 use crate::views::bill_dialog::{self, BillDialog, DeleteBill};
 use crate::views::check_card;
 use crate::views::settings_dialog::{self, SettingsDraft};
 use crate::widgets::{
-    BannerKind, ButtonKind, Card, PillKind, banner, button_with_icon, check_circle, icon_button,
-    money_field, percent_field, pill, reset_field, split_bar, text_field,
+    BannerKind, ButtonKind, Card, PillKind, banner, button_with_icon, check_circle, chip,
+    icon_button, money_field, percent_field, pill, reset_field, split_bar, text_field,
 };
 use chrono::NaiveDate;
 use eframe::egui::{
@@ -20,16 +21,17 @@ use eframe::egui::{
     Sense, Stroke, Ui, UiBuilder, vec2,
 };
 
-const GUIDE_TOOLTIP: &str = "A starting point, not a rule: keep bills at or under 50% of income and save 20%. Free-to-spend covers food, transport, fun and other purchases. Change the targets in Settings.";
+pub const INCOME_LABEL_ERROR: &str = "err.income_label";
 
-/// Trim an income label and require 1–40 characters.
+/// Trim an income label and require 1–40 characters. The error is a
+/// translation key, rendered by the caller in the current language.
 pub fn commit_income_label(raw: &str) -> Result<String, &'static str> {
     let trimmed = raw.trim();
     let len = trimmed.chars().count();
     if (1..=40).contains(&len) {
         Ok(trimmed.to_string())
     } else {
-        Err("Use 1–40 characters.")
+        Err(INCOME_LABEL_ERROR)
     }
 }
 
@@ -71,6 +73,7 @@ pub fn show(ui: &mut Ui, state: &mut BudgetUi, today: NaiveDate) {
 }
 
 fn top_bar(ui: &mut Ui, state: &mut BudgetUi) {
+    let lang = state.data.settings.language;
     let mut open_settings = false;
     let bar = Frame::NONE
         .inner_margin(Margin::symmetric(32, 14))
@@ -80,7 +83,8 @@ fn top_bar(ui: &mut Ui, state: &mut BudgetUi) {
 
             let month_count = state.data.months.len();
             let idx = state.selected_idx.min(month_count.saturating_sub(1));
-            let label_text = format_month_label(&state.data.months[idx].key);
+            let label_text = i18n::month_label(lang, &state.data.months[idx].key);
+            let closed_text = i18n::t(lang, "month.closed");
             let is_closed = !state.data.is_open(idx);
             let has_prev = idx > 0;
             let has_next = idx + 1 < month_count;
@@ -94,7 +98,7 @@ fn top_bar(ui: &mut Ui, state: &mut BudgetUi) {
                 .x;
             let closed_width = if is_closed {
                 ui.painter()
-                    .layout_no_wrap("Closed".to_string(), medium(12.0), PALETTE.muted)
+                    .layout_no_wrap(closed_text.to_string(), medium(12.0), PALETTE.muted)
                     .size()
                     .x
                     + 20.0
@@ -135,8 +139,14 @@ fn top_bar(ui: &mut Ui, state: &mut BudgetUi) {
                     .layout(Layout::left_to_right(Align::Center)),
                 |ui| {
                     ui.spacing_mut().item_spacing = vec2(gap, 0.0);
-                    if icon_button(ui, Icon::ChevronLeft, "Previous month", has_prev, false)
-                        .clicked()
+                    if icon_button(
+                        ui,
+                        Icon::ChevronLeft,
+                        i18n::t(lang, "tooltip.prev_month"),
+                        has_prev,
+                        false,
+                    )
+                    .clicked()
                     {
                         go_prev = true;
                     }
@@ -145,12 +155,19 @@ fn top_bar(ui: &mut Ui, state: &mut BudgetUi) {
                             .font(display(30.0))
                             .color(PALETTE.ink),
                     );
-                    if icon_button(ui, Icon::ChevronRight, "Next month", has_next, false).clicked()
+                    if icon_button(
+                        ui,
+                        Icon::ChevronRight,
+                        i18n::t(lang, "tooltip.next_month"),
+                        has_next,
+                        false,
+                    )
+                    .clicked()
                     {
                         go_next = true;
                     }
                     if is_closed {
-                        pill(ui, "Closed", PillKind::Neutral);
+                        pill(ui, closed_text, PillKind::Neutral);
                     }
                 },
             );
@@ -171,8 +188,14 @@ fn top_bar(ui: &mut Ui, state: &mut BudgetUi) {
                     .max_rect(settings_rect)
                     .layout(Layout::right_to_left(Align::Center)),
                 |ui| {
-                    if button_with_icon(ui, "Settings", Icon::Gear, ButtonKind::Ghost, true)
-                        .clicked()
+                    if button_with_icon(
+                        ui,
+                        i18n::t(lang, "app.settings"),
+                        Icon::Gear,
+                        ButtonKind::Ghost,
+                        true,
+                    )
+                    .clicked()
                     {
                         open_settings = true;
                     }
@@ -207,12 +230,9 @@ fn banners(ui: &mut Ui, state: &mut BudgetUi) {
         state.banners.remove(index);
     }
     if let Some(error) = state.save_error.clone() {
-        banner(
-            ui,
-            BannerKind::Danger,
-            &format!("Couldn't save your latest changes: {error}"),
-            false,
-        );
+        let lang = state.data.settings.language;
+        let text = i18n::tf(lang, "banner.save_error", &[("error", &error)]);
+        banner(ui, BannerKind::Danger, &text, false);
         ui.add_space(8.0);
     }
 }
@@ -221,7 +241,9 @@ fn closed_notice(ui: &mut Ui, state: &mut BudgetUi) {
     if state.selected_is_open() {
         return;
     }
-    let open_label = format_month_label(&state.data.open_month().key);
+    let lang = state.data.settings.language;
+    let open_label = i18n::month_label(lang, &state.data.open_month().key);
+    let back_text = i18n::tf(lang, "closed.back", &[("month", &open_label)]);
     let mut go_current = false;
     Frame::new()
         .fill(PALETTE.well)
@@ -234,7 +256,7 @@ fn closed_notice(ui: &mut Ui, state: &mut BudgetUi) {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let link = egui::Link::new(
-                    RichText::new(format!("Back to {open_label}"))
+                    RichText::new(&back_text)
                         .font(medium(13.5))
                         .color(PALETTE.primary),
                 );
@@ -243,7 +265,7 @@ fn closed_notice(ui: &mut Ui, state: &mut BudgetUi) {
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     ui.label(
-                        RichText::new("This month is closed and read-only.")
+                        RichText::new(i18n::t(lang, "closed.notice"))
                             .font(ui_font(13.5))
                             .color(PALETTE.ink),
                     );
@@ -363,20 +385,32 @@ fn money_in_card(
     symbol: &str,
     is_open: bool,
 ) {
+    let lang = state.data.settings.language;
     let month_key = state.data.months[idx].key.clone();
     let mut rows = state.data.months[idx].income.clone();
     let row_count = rows.len();
+    let existing_labels: Vec<String> = rows
+        .iter()
+        .map(|line| line.label.trim().to_lowercase())
+        .collect();
     let mut add_clicked = false;
+    let mut suggestion_clicked: Option<&'static str> = None;
     let mut remove_id: Option<u64> = None;
     let mut any_changed = false;
 
     Card::new().show(ui, |ui| {
         ui.horizontal(|ui| {
-            kicker(ui, "MONEY IN");
+            kicker(ui, i18n::t(lang, "money.title"));
             if is_open {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if button_with_icon(ui, "Add income", Icon::Plus, ButtonKind::Soft, true)
-                        .clicked()
+                    if button_with_icon(
+                        ui,
+                        i18n::t(lang, "money.add"),
+                        Icon::Plus,
+                        ButtonKind::Soft,
+                        true,
+                    )
+                    .clicked()
                     {
                         add_clicked = true;
                     }
@@ -418,8 +452,13 @@ fn money_in_card(
                         vec2(label_width, 0.0),
                         Layout::top_down(Align::Min),
                         |ui| {
-                            let response =
-                                text_field(ui, field_id, &mut draft.text, "Label", false);
+                            let response = text_field(
+                                ui,
+                                field_id,
+                                &mut draft.text,
+                                i18n::t(lang, "income.label"),
+                                false,
+                            );
                             if response.changed() {
                                 match commit_income_label(&draft.text) {
                                     Ok(clean) => {
@@ -440,7 +479,7 @@ fn money_in_card(
                                 ui.add_space(2.0);
                                 ui.add(
                                     Label::new(
-                                        RichText::new(message)
+                                        RichText::new(i18n::t(lang, message))
                                             .font(ui_font(13.0))
                                             .color(PALETTE.danger_ink),
                                     )
@@ -464,8 +503,14 @@ fn money_in_card(
                     if remove_shown {
                         ui.vertical(|ui| {
                             ui.add_space(3.0);
-                            if icon_button(ui, Icon::Close, "Remove income line", true, false)
-                                .clicked()
+                            if icon_button(
+                                ui,
+                                Icon::Close,
+                                i18n::t(lang, "income.remove"),
+                                true,
+                                false,
+                            )
+                            .clicked()
                             {
                                 remove_id = Some(line.id);
                             }
@@ -473,6 +518,33 @@ fn money_in_card(
                     }
                 });
                 ui.memory_mut(|m| m.data.insert_temp(draft_key, draft));
+            }
+
+            let suggestions: Vec<&'static str> = i18n::income_suggestions(lang)
+                .iter()
+                .copied()
+                .filter(|suggestion| {
+                    !existing_labels
+                        .iter()
+                        .any(|label| label == &suggestion.trim().to_lowercase())
+                })
+                .collect();
+            if !suggestions.is_empty() {
+                ui.add_space(12.0);
+                ui.label(
+                    RichText::new(i18n::t(lang, "money.quick"))
+                        .font(ui_font(12.0))
+                        .color(PALETTE.muted),
+                );
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                    for suggestion in suggestions {
+                        if chip(ui, suggestion, false).clicked() {
+                            suggestion_clicked = Some(suggestion);
+                        }
+                    }
+                });
             }
         } else {
             for (index, line) in rows.iter().enumerate() {
@@ -502,7 +574,7 @@ fn money_in_card(
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new("Total in")
+                RichText::new(i18n::t(lang, "money.total"))
                     .font(ui_font(13.5))
                     .color(PALETTE.muted),
             );
@@ -516,12 +588,10 @@ fn money_in_card(
         });
     });
 
-    if add_clicked {
+    if add_clicked || suggestion_clicked.is_some() {
+        let label = suggestion_clicked.unwrap_or_else(|| i18n::t(lang, "income.other"));
         let id = state.data.alloc_id();
-        if state.data.months[idx]
-            .add_income(id, "Other income")
-            .is_ok()
-        {
+        if state.data.months[idx].add_income(id, label).is_ok() {
             state.mark_dirty();
         }
     }
@@ -551,23 +621,27 @@ fn money_in_card(
     }
 }
 
-fn bill_meta(month_key: &str, bill: &Bill, share: Option<u64>) -> String {
+fn bill_meta(month_key: &str, bill: &Bill, share: Option<u64>, lang: Lang) -> String {
     let share_text = match share {
-        Some(pct) => format!("{pct}% of income"),
+        Some(pct) => i18n::tf(lang, "bills.share", &[("share", &format!("{pct}%"))]),
         None => "—".to_string(),
     };
     let timing = if bill.paid {
         match bill.paid_on {
-            Some(date) => format!("Paid {}", format_date_fr(date)),
-            None => "Paid".to_string(),
+            Some(date) => i18n::tf(lang, "bills.paid_on", &[("date", &format_date_fr(date))]),
+            None => i18n::t(lang, "bills.paid").to_string(),
         }
     } else {
         match bill.due_day.and_then(|day| due_date(month_key, day)) {
-            Some(date) => format!("Due {}", format_date_fr(date)),
-            None => "No due date".to_string(),
+            Some(date) => i18n::tf(lang, "bills.due", &[("date", &format_date_fr(date))]),
+            None => i18n::t(lang, "bills.no_due").to_string(),
         }
     };
-    let repeat = if bill.repeats { "Monthly" } else { "One-off" };
+    let repeat = if bill.repeats {
+        i18n::t(lang, "bills.monthly")
+    } else {
+        i18n::t(lang, "bills.oneoff")
+    };
     format!("{share_text} · {timing} · {repeat}")
 }
 
@@ -580,6 +654,7 @@ fn bills_card(
     is_open: bool,
     today: NaiveDate,
 ) {
+    let lang = state.data.settings.language;
     let month_key = state.data.months[idx].key.clone();
     let bills = state.data.months[idx].bills.clone();
     let shares = summary.bill_shares.clone();
@@ -590,11 +665,17 @@ fn bills_card(
 
     Card::new().show(ui, |ui| {
         ui.horizontal(|ui| {
-            kicker(ui, "BILLS THIS MONTH");
+            kicker(ui, i18n::t(lang, "bills.title"));
             if is_open {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if button_with_icon(ui, "Add bill", Icon::Plus, ButtonKind::Soft, true)
-                        .clicked()
+                    if button_with_icon(
+                        ui,
+                        i18n::t(lang, "bills.add"),
+                        Icon::Plus,
+                        ButtonKind::Soft,
+                        true,
+                    )
+                    .clicked()
                     {
                         add_clicked = true;
                     }
@@ -604,8 +685,8 @@ fn bills_card(
         ui.add_space(10.0);
 
         if bills.is_empty() {
-            let empty_copy =
-                "Add rent, electricity, phone — anything that comes round each month.";
+            let empty_title = i18n::t(lang, "bills.empty_title");
+            let empty_copy = i18n::t(lang, "bills.empty_body");
             if is_open {
                 Frame::new()
                     .fill(PALETTE.well)
@@ -617,7 +698,7 @@ fn bills_card(
                             ui.set_min_width(available);
                         }
                         ui.label(
-                            RichText::new("No bills yet.")
+                            RichText::new(empty_title)
                                 .font(medium(14.0))
                                 .color(PALETTE.ink),
                         );
@@ -633,7 +714,7 @@ fn bills_card(
                         ui.add_space(10.0);
                         if button_with_icon(
                             ui,
-                            "Add bill",
+                            i18n::t(lang, "bills.add"),
                             Icon::Plus,
                             ButtonKind::Secondary,
                             true,
@@ -644,7 +725,7 @@ fn bills_card(
                         }
                     });
             } else {
-                empty_panel(ui, "No bills yet.", empty_copy);
+                empty_panel(ui, empty_title, empty_copy);
             }
         } else {
             for (index, bill) in bills.iter().enumerate() {
@@ -671,7 +752,11 @@ fn bills_card(
                             .layout_no_wrap(amount_text.clone(), semibold(15.5), PALETTE.ink)
                             .size()
                             .x;
-                        let icons_width = if is_open { 34.0 + 2.0 + 34.0 + 4.0 } else { 0.0 };
+                        let icons_width = if is_open {
+                            34.0 + 2.0 + 34.0 + 4.0
+                        } else {
+                            0.0
+                        };
                         let name_width =
                             (available - 36.0 - 2.0 - 2.0 - amount_width - icons_width - 10.0)
                                 .max(80.0);
@@ -696,7 +781,7 @@ fn bills_card(
                                     let share = shares.get(index).copied().flatten();
                                     ui.add(
                                         Label::new(
-                                            RichText::new(bill_meta(&month_key, bill, share))
+                                            RichText::new(bill_meta(&month_key, bill, share, lang))
                                                 .font(ui_font(12.5))
                                                 .color(PALETTE.muted),
                                         )
@@ -706,8 +791,14 @@ fn bills_card(
                             );
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if is_open {
-                                    if icon_button(ui, Icon::Trash, "Delete bill", true, false)
-                                        .clicked()
+                                    if icon_button(
+                                        ui,
+                                        Icon::Trash,
+                                        i18n::t(lang, "tooltip.delete_bill"),
+                                        true,
+                                        false,
+                                    )
+                                    .clicked()
                                     {
                                         delete_target = Some(DeleteBill {
                                             id: bill.id,
@@ -716,8 +807,14 @@ fn bills_card(
                                         });
                                     }
                                     ui.add_space(2.0);
-                                    if icon_button(ui, Icon::Pencil, "Edit bill", true, false)
-                                        .clicked()
+                                    if icon_button(
+                                        ui,
+                                        Icon::Pencil,
+                                        i18n::t(lang, "tooltip.edit_bill"),
+                                        true,
+                                        false,
+                                    )
+                                    .clicked()
                                     {
                                         edit_bill = Some(bill.id);
                                     }
@@ -740,17 +837,27 @@ fn bills_card(
         ui.add_space(12.0);
         hairline(ui);
         ui.add_space(10.0);
-        total_row(ui, "Left to pay", summary.unpaid_bills_total, symbol, false);
+        total_row(
+            ui,
+            i18n::t(lang, "bills.left_to_pay"),
+            summary.unpaid_bills_total,
+            symbol,
+            false,
+        );
         ui.add_space(6.0);
-        total_row(ui, "Bills total", summary.bills_total, symbol, true);
+        total_row(
+            ui,
+            i18n::t(lang, "bills.total"),
+            summary.bills_total,
+            symbol,
+            true,
+        );
         ui.add_space(10.0);
         ui.add(
             Label::new(
-                RichText::new(
-                    "Marking a bill paid only tracks what's left to go out. It doesn't change your free-to-spend.",
-                )
-                .font(ui_font(12.0))
-                .color(PALETTE.muted),
+                RichText::new(i18n::t(lang, "bills.paid_helper"))
+                    .font(ui_font(12.0))
+                    .color(PALETTE.muted),
             )
             .wrap(),
         );
@@ -851,6 +958,7 @@ fn hero_card(
     is_open: bool,
     _today: NaiveDate,
 ) {
+    let lang = state.data.settings.language;
     let month_key = state.data.months[idx].key.clone();
     let bills_target_pct = state.data.months[idx].bills_target_pct;
     let savings_target_pct = state.data.months[idx].savings_target_pct;
@@ -863,7 +971,7 @@ fn hero_card(
         .radius(20)
         .padding(28)
         .show(ui, |ui| {
-            kicker_dark(ui, "FREE TO SPEND THIS MONTH");
+            kicker_dark(ui, i18n::t(lang, "hero.kicker"));
             ui.add_space(10.0);
             let has_income = summary.income_total > 0;
             let negative = has_income && summary.free_remaining < 0;
@@ -885,22 +993,26 @@ fn hero_card(
             if !has_income {
                 ui.add_space(2.0);
                 ui.label(
-                    RichText::new("Enter your income below to see what's free to spend.")
+                    RichText::new(i18n::t(lang, "hero.empty_caption"))
                         .font(ui_font(14.0))
                         .color(PALETTE.hero_muted),
                 );
                 ui.add_space(18.0);
                 split_bar(ui, &[], 0);
             } else {
-                let mut caption = format!(
-                    "after {} in bills and {} set aside",
-                    format_money(summary.bills_total, symbol),
-                    format_money(summary.savings_cents, symbol)
+                let bills_text = format_money(summary.bills_total, symbol);
+                let savings_text = format_money(summary.savings_cents, symbol);
+                let mut caption = i18n::tf(
+                    lang,
+                    "hero.caption",
+                    &[("bills", &bills_text), ("savings", &savings_text)],
                 );
                 if summary.purchases_total > 0 {
-                    caption.push_str(&format!(
-                        ", and {} in recorded purchases",
-                        format_money(summary.purchases_total, symbol)
+                    let purchases_text = format_money(summary.purchases_total, symbol);
+                    caption.push_str(&i18n::tf(
+                        lang,
+                        "hero.caption_purchases",
+                        &[("purchases", &purchases_text)],
                     ));
                 }
                 ui.label(
@@ -910,13 +1022,8 @@ fn hero_card(
                 );
                 if negative {
                     ui.add_space(8.0);
-                    hero_over_pill(
-                        ui,
-                        &format!(
-                            "Over by {}",
-                            format_money(summary.free_remaining.saturating_abs(), symbol)
-                        ),
-                    );
+                    let over_text = format_money(summary.free_remaining.saturating_abs(), symbol);
+                    hero_over_pill(ui, &i18n::tf(lang, "hero.over", &[("amount", &over_text)]));
                 }
 
                 ui.add_space(18.0);
@@ -936,28 +1043,32 @@ fn hero_card(
                 ui.add_space(10.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(14.0, 6.0);
+                    let bills_pct = pct_text(summary.bills_share);
                     legend_item(
                         ui,
                         PALETTE.hero_clay,
-                        &format!("Bills {}", pct_text(summary.bills_share)),
+                        &i18n::tf(lang, "legend.bills", &[("pct", &bills_pct)]),
                     );
+                    let savings_pct = pct_text(summary.savings_share);
                     legend_item(
                         ui,
                         PALETTE.hero_sage,
-                        &format!("Savings {}", pct_text(summary.savings_share)),
+                        &i18n::tf(lang, "legend.savings", &[("pct", &savings_pct)]),
                     );
                     if summary.purchases_total > 0 {
+                        let purchases_pct = pct_text(summary.purchases_share);
                         legend_item(
                             ui,
                             purchases_color,
-                            &format!("Purchases {}", pct_text(summary.purchases_share)),
+                            &i18n::tf(lang, "legend.purchases", &[("pct", &purchases_pct)]),
                         );
                     }
                     if summary.free_remaining >= 0 {
+                        let free_pct = pct_text(summary.free_share);
                         legend_item(
                             ui,
                             PALETTE.hero_gold,
-                            &format!("Free {}", pct_text(summary.free_share)),
+                            &i18n::tf(lang, "legend.free", &[("pct", &free_pct)]),
                         );
                     }
                 });
@@ -966,47 +1077,46 @@ fn hero_card(
                     ui.add_space(12.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                        let tooltip = i18n::t(lang, "guide.tooltip");
+                        let bills_target = bills_target_pct.to_string();
+                        let savings_target = savings_target_pct.to_string();
                         match &guide.bills {
                             TargetState::Within => {
-                                pill(
-                                    ui,
-                                    &format!("Bills within {}% target", bills_target_pct),
-                                    PillKind::HeroGood,
-                                )
-                                .on_hover_text(GUIDE_TOOLTIP);
+                                let text = i18n::tf(
+                                    lang,
+                                    "guide.bills_within",
+                                    &[("target", &bills_target)],
+                                );
+                                pill(ui, &text, PillKind::HeroGood).on_hover_text(tooltip);
                             }
                             TargetState::Over { points } => {
-                                pill(
-                                    ui,
-                                    &format!(
-                                        "Bills {points} pts over {}% target",
-                                        bills_target_pct
-                                    ),
-                                    PillKind::HeroBad,
-                                )
-                                .on_hover_text(GUIDE_TOOLTIP);
+                                let points_text = points.to_string();
+                                let text = i18n::tf(
+                                    lang,
+                                    "guide.bills_over",
+                                    &[("points", &points_text), ("target", &bills_target)],
+                                );
+                                pill(ui, &text, PillKind::HeroBad).on_hover_text(tooltip);
                             }
                             _ => {}
                         }
                         match &guide.savings {
                             TargetState::OnTarget => {
-                                pill(
-                                    ui,
-                                    &format!("Savings on {}% target", savings_target_pct),
-                                    PillKind::HeroGood,
-                                )
-                                .on_hover_text(GUIDE_TOOLTIP);
+                                let text = i18n::tf(
+                                    lang,
+                                    "guide.savings_on",
+                                    &[("target", &savings_target)],
+                                );
+                                pill(ui, &text, PillKind::HeroGood).on_hover_text(tooltip);
                             }
                             TargetState::Below { points } => {
-                                pill(
-                                    ui,
-                                    &format!(
-                                        "Savings {points} pts below {}% target",
-                                        savings_target_pct
-                                    ),
-                                    PillKind::HeroBad,
-                                )
-                                .on_hover_text(GUIDE_TOOLTIP);
+                                let points_text = points.to_string();
+                                let text = i18n::tf(
+                                    lang,
+                                    "guide.savings_below",
+                                    &[("points", &points_text), ("target", &savings_target)],
+                                );
+                                pill(ui, &text, PillKind::HeroBad).on_hover_text(tooltip);
                             }
                             _ => {}
                         }
@@ -1022,13 +1132,19 @@ fn hero_card(
                     |ui| {
                         ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
                         ui.label(
-                            RichText::new("Set aside")
+                            RichText::new(i18n::t(lang, "hero.set_aside"))
                                 .font(medium(13.0))
                                 .color(PALETTE.hero_muted),
                         );
                         ui.add_space(4.0);
-                        if icon_button(ui, Icon::Minus, "Decrease savings rate", rate > 0, true)
-                            .clicked()
+                        if icon_button(
+                            ui,
+                            Icon::Minus,
+                            i18n::t(lang, "tooltip.decrease_rate"),
+                            rate > 0,
+                            true,
+                        )
+                        .clicked()
                             && rate > 0
                         {
                             rate -= 1;
@@ -1045,25 +1161,36 @@ fn hero_card(
                                 .color(PALETTE.hero_ink),
                         );
                         ui.add_space(4.0);
-                        if icon_button(ui, Icon::Plus, "Increase savings rate", rate < 100, true)
-                            .clicked()
+                        if icon_button(
+                            ui,
+                            Icon::Plus,
+                            i18n::t(lang, "tooltip.increase_rate"),
+                            rate < 100,
+                            true,
+                        )
+                        .clicked()
                             && rate < 100
                         {
                             rate += 1;
                             rate_changed = true;
                         }
                         ui.label(
-                            RichText::new("of income")
+                            RichText::new(i18n::t(lang, "hero.of_income"))
                                 .font(medium(13.0))
                                 .color(PALETTE.hero_muted),
                         );
                     },
                 );
             } else {
+                let rate_text = rate.to_string();
                 ui.label(
-                    RichText::new(format!("Set aside {rate}% of income"))
-                        .font(medium(13.0))
-                        .color(PALETTE.hero_muted),
+                    RichText::new(i18n::tf(
+                        lang,
+                        "hero.set_aside_readonly",
+                        &[("rate", &rate_text)],
+                    ))
+                    .font(medium(13.0))
+                    .color(PALETTE.hero_muted),
                 );
             }
         });
@@ -1080,12 +1207,12 @@ mod tests {
     #[test]
     fn commit_income_label_trims_and_limits() {
         assert_eq!(commit_income_label(" Salary "), Ok("Salary".to_string()));
-        assert_eq!(commit_income_label(""), Err("Use 1–40 characters."));
-        assert_eq!(commit_income_label("   "), Err("Use 1–40 characters."));
+        assert_eq!(commit_income_label(""), Err(INCOME_LABEL_ERROR));
+        assert_eq!(commit_income_label("   "), Err(INCOME_LABEL_ERROR));
         let forty = "x".repeat(40);
         assert_eq!(commit_income_label(&forty), Ok(forty.clone()));
         let forty_one = "x".repeat(41);
-        assert_eq!(commit_income_label(&forty_one), Err("Use 1–40 characters."));
+        assert_eq!(commit_income_label(&forty_one), Err(INCOME_LABEL_ERROR));
     }
 
     fn measure_hero(text: &str, max_width: f32) -> (f32, f32) {

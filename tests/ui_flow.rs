@@ -244,11 +244,23 @@ fn setup() -> Context {
 }
 
 #[test]
+fn quick_add_chip_adds_a_common_income_line() {
+    let (ctx, mut state) = ready_state();
+    // First unused English suggestion ("Pension") in the Quick add row.
+    click(&ctx, &mut state, 93.0, 322.0);
+    let month = state.data.open_month();
+    assert_eq!(month.income.len(), 3);
+    assert_eq!(month.income[2].label, "Pension");
+    assert_eq!(month.income[2].amount_cents, 0);
+    assert!(state.needs_save);
+}
+
+#[test]
 fn add_bill_button_opens_the_dialog_headlessly() {
     let (ctx, mut state) = ready_state();
     // Client coordinates of the "Add bill" button (screenshot local minus
     // the 8px border / 31px title bar).
-    click(&ctx, &mut state, 563.0, 426.0);
+    click(&ctx, &mut state, 563.0, 500.0);
     assert!(
         state.bill_dialog.is_some(),
         "Add bill should open the bill dialog"
@@ -258,7 +270,7 @@ fn add_bill_button_opens_the_dialog_headlessly() {
 #[test]
 fn add_bill_via_keyboard_saves_a_new_bill() {
     let (ctx, mut state) = ready_state();
-    click(&ctx, &mut state, 563.0, 426.0);
+    click(&ctx, &mut state, 563.0, 500.0);
     assert!(matches!(
         state.bill_dialog.as_ref().map(|d| d.mode),
         Some(BillDialogMode::Add)
@@ -286,7 +298,7 @@ fn add_bill_via_keyboard_saves_a_new_bill() {
 #[test]
 fn invalid_due_day_keeps_the_dialog_open_and_adds_nothing() {
     let (ctx, mut state) = ready_state();
-    click(&ctx, &mut state, 563.0, 426.0);
+    click(&ctx, &mut state, 563.0, 500.0);
     type_text(&ctx, &mut state, "Dentist");
     press_key(&ctx, &mut state, Key::Tab);
     type_text(&ctx, &mut state, "80");
@@ -370,9 +382,9 @@ fn closed_month_navigation_is_read_only_and_back_link_returns() {
     let grocer_before = state.data.months[0].purchases.clone();
 
     // Controls from the open month must do nothing here.
-    click(&ctx, &mut state, 563.0, 426.0);
+    click(&ctx, &mut state, 563.0, 500.0);
     assert!(state.bill_dialog.is_none(), "closed month has no Add bill");
-    click(&ctx, &mut state, 82.0, 482.0);
+    click(&ctx, &mut state, 82.0, 556.0);
     let paid_after: Vec<bool> = state.data.months[0].bills.iter().map(|b| b.paid).collect();
     assert_eq!(paid_before, paid_after, "check circles are read-only");
     click(&ctx, &mut state, 1045.0, 830.0);
@@ -389,7 +401,7 @@ fn check_circle_toggles_paid_without_changing_free_to_spend() {
     let free_before = summarize(state.data.open_month()).free_remaining;
     assert!(!state.data.open_month().bills[0].paid);
 
-    click(&ctx, &mut state, 82.0, 482.0);
+    click(&ctx, &mut state, 82.0, 556.0);
     let rent = &state.data.open_month().bills[0];
     assert_eq!(rent.name, "Rent");
     assert!(rent.paid);
@@ -399,7 +411,7 @@ fn check_circle_toggles_paid_without_changing_free_to_spend() {
         free_before
     );
 
-    click(&ctx, &mut state, 82.0, 482.0);
+    click(&ctx, &mut state, 82.0, 556.0);
     let rent = &state.data.open_month().bills[0];
     assert!(!rent.paid);
     assert_eq!(rent.paid_on, None);
@@ -408,7 +420,7 @@ fn check_circle_toggles_paid_without_changing_free_to_spend() {
 #[test]
 fn edit_icon_opens_prefilled_bill_dialog_and_escape_cancels() {
     let (ctx, mut state) = ready_state();
-    click(&ctx, &mut state, 552.0, 482.0);
+    click(&ctx, &mut state, 552.0, 556.0);
     let dialog = state.bill_dialog.as_ref().expect("edit dialog opens");
     assert_eq!(dialog.mode, BillDialogMode::Edit(3));
     assert_eq!(dialog.name, "Rent");
@@ -424,7 +436,7 @@ fn edit_icon_opens_prefilled_bill_dialog_and_escape_cancels() {
 #[test]
 fn delete_confirm_defaults_to_cancel_and_deletes_after_tab() {
     let (ctx, mut state) = ready_state();
-    click(&ctx, &mut state, 587.0, 482.0);
+    click(&ctx, &mut state, 587.0, 556.0);
     let target = state.delete_bill.as_ref().expect("delete confirm opens");
     assert_eq!(target.name, "Rent");
     assert!(target.repeats);
@@ -434,7 +446,7 @@ fn delete_confirm_defaults_to_cancel_and_deletes_after_tab() {
     assert!(state.delete_bill.is_none());
     assert_eq!(state.data.open_month().bills.len(), 5);
 
-    click(&ctx, &mut state, 587.0, 482.0);
+    click(&ctx, &mut state, 587.0, 556.0);
     press_key(&ctx, &mut state, Key::Tab);
     press_key(&ctx, &mut state, Key::Enter);
     assert!(state.delete_bill.is_none());

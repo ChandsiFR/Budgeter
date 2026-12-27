@@ -1,6 +1,7 @@
 //! Domain model, validation and mutators for Budgeter.
 
 use crate::format::MAX_AMOUNT_CENTS;
+use crate::i18n::Lang;
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -26,6 +27,8 @@ pub struct Settings {
     pub default_bills_target_pct: u8,
     pub default_savings_target_pct: u8,
     pub default_savings_rate_pct: u8,
+    #[serde(default)]
+    pub language: Lang,
 }
 
 impl Default for Settings {
@@ -35,6 +38,7 @@ impl Default for Settings {
             default_bills_target_pct: 50,
             default_savings_target_pct: 20,
             default_savings_rate_pct: 20,
+            language: Lang::English,
         }
     }
 }
@@ -314,6 +318,12 @@ impl BudgetData {
             return Err(ModelError::InvalidData("next_id"));
         }
         Ok(())
+    }
+
+    /// Change the interface/suggestion language. Existing typed labels are
+    /// untouched; only the app's own text and suggestions change.
+    pub fn set_language(&mut self, language: Lang) {
+        self.settings.language = language;
     }
 
     /// Update global currency and target defaults and apply the new targets to
@@ -606,6 +616,23 @@ mod tests {
         assert!(!data.is_open(2));
         assert_eq!(data.open_month().key, "2026-12");
         data.validate().expect("valid fixture");
+    }
+
+    #[test]
+    fn language_round_trips_and_old_settings_default_to_english() {
+        let mut data = BudgetData::new_empty();
+        assert_eq!(data.settings.language, Lang::English);
+        data.set_language(Lang::French);
+        assert_eq!(data.settings.language, Lang::French);
+
+        let old_settings = r#"{
+            "currency_symbol": "€",
+            "default_bills_target_pct": 50,
+            "default_savings_target_pct": 20,
+            "default_savings_rate_pct": 20
+        }"#;
+        let parsed: Settings = serde_json::from_str(old_settings).unwrap();
+        assert_eq!(parsed.language, Lang::English);
     }
 
     #[test]

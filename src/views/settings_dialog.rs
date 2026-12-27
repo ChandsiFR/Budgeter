@@ -1,9 +1,12 @@
-//! Settings dialog: currency symbol and guide targets.
+//! Settings dialog: language, currency symbol and guide targets.
 
 use crate::app::BudgetUi;
+use crate::i18n::{self, ALL_LANGS, Lang};
 use crate::model::ModelError;
 use crate::theme::{PALETTE, display, medium, ui_font};
-use crate::widgets::{ButtonKind, button, field_has_error, modal_shell, percent_field, text_field};
+use crate::widgets::{
+    ButtonKind, button, chip, field_has_error, modal_shell, percent_field, text_field,
+};
 use chrono::NaiveDate;
 use eframe::egui::{
     self, Align, Context, CornerRadius, FontId, Frame, Id, Key, Label, Layout, Margin, RichText, Ui,
@@ -21,11 +24,12 @@ pub fn savings_target_field_id() -> Id {
     Id::unique("settings_savings_target")
 }
 
-const CURRENCY_ERROR: &str = "Use 1–3 characters, e.g. €.";
-const TARGETS_ERROR: &str = "Bills and savings targets can't add up to more than 100%.";
+const CURRENCY_ERROR: &str = "settings.currency_error";
+const TARGETS_ERROR: &str = "settings.targets_error";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsDraft {
+    pub language: Lang,
     pub currency_symbol: String,
     pub bills_target_pct: u8,
     pub savings_target_pct: u8,
@@ -34,10 +38,11 @@ pub struct SettingsDraft {
 }
 
 impl SettingsDraft {
-    /// Open the dialog with the global currency and the open month's targets.
+    /// Open the dialog with the current language, currency and open-month targets.
     pub fn from_ui(state: &BudgetUi) -> Self {
         let open = state.data.open_month();
         Self {
+            language: state.data.settings.language,
             currency_symbol: state.data.settings.currency_symbol.clone(),
             bills_target_pct: open.bills_target_pct,
             savings_target_pct: open.savings_target_pct,
@@ -73,6 +78,7 @@ pub fn show(ctx: &Context, state: &mut BudgetUi, _today: NaiveDate) {
     let Some(mut draft) = state.settings_dialog.take() else {
         return;
     };
+    let lang = state.data.settings.language;
 
     let data_path = state.storage_path.display().to_string();
     let mut save_clicked = false;
@@ -80,13 +86,26 @@ pub fn show(ctx: &Context, state: &mut BudgetUi, _today: NaiveDate) {
 
     let shell = modal_shell(ctx, Id::unique("settings_modal"), 500.0, |ui| {
         ui.label(
-            RichText::new("Settings")
+            RichText::new(i18n::t(lang, "settings.title"))
                 .font(display(28.0))
                 .color(PALETTE.ink),
         );
         ui.add_space(16.0);
 
-        field_label(ui, "Currency symbol");
+        field_label(ui, i18n::t(lang, "settings.language"));
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+            for choice in ALL_LANGS {
+                if chip(ui, choice.native_name(), draft.language == choice).clicked() {
+                    draft.language = choice;
+                }
+            }
+        });
+        ui.add_space(6.0);
+        helper(ui, i18n::t(lang, "settings.language_help"));
+        ui.add_space(14.0);
+
+        field_label(ui, i18n::t(lang, "settings.currency"));
         text_field(
             ui,
             currency_field_id(),
@@ -95,7 +114,7 @@ pub fn show(ctx: &Context, state: &mut BudgetUi, _today: NaiveDate) {
             false,
         );
         ui.add_space(4.0);
-        helper(ui, "1–3 characters. Used everywhere amounts are shown.");
+        helper(ui, i18n::t(lang, "settings.currency_help"));
         let currency_clean = draft.currency_symbol.trim().to_string();
         let currency_len = currency_clean.chars().count();
         let currency_valid = (1..=3).contains(&currency_len);
@@ -105,7 +124,7 @@ pub fn show(ctx: &Context, state: &mut BudgetUi, _today: NaiveDate) {
             Some(CURRENCY_ERROR)
         };
         if let Some(error) = draft.currency_error {
-            error_line(ui, error);
+            error_line(ui, i18n::t(lang, error));
         }
         ui.add_space(14.0);
 
@@ -113,7 +132,7 @@ pub fn show(ctx: &Context, state: &mut BudgetUi, _today: NaiveDate) {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
             ui.allocate_ui_with_layout(egui::vec2(half, 0.0), Layout::top_down(Align::Min), |ui| {
-                field_label(ui, "Bills target (% of income)");
+                field_label(ui, i18n::t(lang, "settings.bills_target"));
                 percent_field(
                     ui,
                     bills_target_field_id(),
@@ -123,7 +142,7 @@ pub fn show(ctx: &Context, state: &mut BudgetUi, _today: NaiveDate) {
                 );
             });
             ui.allocate_ui_with_layout(egui::vec2(half, 0.0), Layout::top_down(Align::Min), |ui| {
-                field_label(ui, "Savings target (% of income)");
+                field_label(ui, i18n::t(lang, "settings.savings_target"));
                 percent_field(
                     ui,
                     savings_target_field_id(),
@@ -134,15 +153,9 @@ pub fn show(ctx: &Context, state: &mut BudgetUi, _today: NaiveDate) {
             });
         });
         ui.add_space(8.0);
-        helper(
-            ui,
-            "Targets apply to this month and future months. Past months keep their own.",
-        );
+        helper(ui, i18n::t(lang, "settings.targets_help"));
         ui.add_space(4.0);
-        helper(
-            ui,
-            "A starting point, not a rule: bills at or under 50% and savings 20%. Free-to-spend covers food, transport, fun and other purchases.",
-        );
+        helper(ui, i18n::t(lang, "settings.guide_help"));
 
         let percent_fields_valid = !field_has_error(ctx, bills_target_field_id())
             && !field_has_error(ctx, savings_target_field_id());
@@ -154,11 +167,11 @@ pub fn show(ctx: &Context, state: &mut BudgetUi, _today: NaiveDate) {
             Some(TARGETS_ERROR)
         };
         if let Some(error) = draft.targets_error {
-            error_line(ui, error);
+            error_line(ui, i18n::t(lang, error));
         }
         ui.add_space(14.0);
 
-        field_label(ui, "Your data is saved at");
+        field_label(ui, i18n::t(lang, "settings.data_at"));
         Frame::new()
             .fill(PALETTE.well)
             .corner_radius(CornerRadius::same(10))
@@ -181,10 +194,17 @@ pub fn show(ctx: &Context, state: &mut BudgetUi, _today: NaiveDate) {
         ui.add_space(20.0);
         let form_valid = currency_valid && targets_sum_valid && percent_fields_valid;
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if button(ui, "Save changes", ButtonKind::Primary, form_valid).clicked() {
+            if button(
+                ui,
+                i18n::t(lang, "common.save"),
+                ButtonKind::Primary,
+                form_valid,
+            )
+            .clicked()
+            {
                 save_clicked = true;
             }
-            if button(ui, "Cancel", ButtonKind::Ghost, true).clicked() {
+            if button(ui, i18n::t(lang, "common.cancel"), ButtonKind::Ghost, true).clicked() {
                 cancel_clicked = true;
             }
         });
@@ -211,6 +231,7 @@ pub fn show(ctx: &Context, state: &mut BudgetUi, _today: NaiveDate) {
             draft.savings_target_pct,
         ) {
             Ok(()) => {
+                state.data.set_language(draft.language);
                 state.mark_dirty();
                 state.settings_dialog = None;
             }

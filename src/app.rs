@@ -1,6 +1,7 @@
 //! Application shell: startup, recovery screen, month tick and save loop.
 
-use crate::lifecycle::{MonthChange, ensure_open_month, format_month_label};
+use crate::i18n::{self, Lang};
+use crate::lifecycle::{MonthChange, ensure_open_month};
 use crate::model::{BudgetData, Cents};
 use crate::storage::{self, LoadNotice, LoadOutcome};
 use crate::theme::{PALETTE, apply_theme, display, install_fonts, medium, semibold, ui_font};
@@ -52,16 +53,14 @@ impl BudgetUi {
 
     /// Roll the budget forward when the local calendar month has advanced.
     /// Returns true when a new month was created.
-    pub fn check_month(&mut self, today: NaiveDate) -> bool {
+    pub fn check_month(&mut self, today: NaiveDate, lang: Lang) -> bool {
         match ensure_open_month(&mut self.data, today) {
             MonthChange::RolledOver { new_key } => {
                 self.selected_idx = self.open_idx();
-                let label = format_month_label(&new_key);
+                let label = i18n::month_label(lang, &new_key);
                 self.banners.push(Banner {
                     kind: BannerKind::Info,
-                    text: format!(
-                        "A new month has started. I've copied your income and recurring bills into {label}."
-                    ),
+                    text: i18n::tf(lang, "banner.rollover", &[("month", &label)]),
                 });
                 self.needs_save = true;
                 self.settings_dialog = None;
@@ -118,6 +117,8 @@ impl BudgeterApp {
                 }))
             }
             LoadOutcome::Loaded { data, notice } => {
+                let lang = data.settings.language;
+                i18n::set_lang(&cc.egui_ctx, lang);
                 let selected_idx = data.months.len().saturating_sub(1);
                 let mut state = BudgetUi {
                     data,
@@ -136,11 +137,10 @@ impl BudgeterApp {
                 if notice == Some(LoadNotice::RecoveredFromBackup) {
                     state.banners.push(Banner {
                         kind: BannerKind::Amber,
-                        text: "Your latest save was missing or unreadable, so I restored the previous copy."
-                            .to_string(),
+                        text: i18n::t(lang, "banner.recovered").to_string(),
                     });
                 }
-                state.check_month(today);
+                state.check_month(today, lang);
                 Screen::Budget(Box::new(state))
             }
             LoadOutcome::UnsupportedVersion {
@@ -275,9 +275,11 @@ impl eframe::App for BudgeterApp {
                 Screen::Recovery(recovery) => Self::recovery_ui(ui, recovery),
                 Screen::Budget(state) => {
                     let today = Local::now().date_naive();
+                    let lang = state.data.settings.language;
+                    i18n::set_lang(ui.ctx(), lang);
                     if state.last_month_check.elapsed() >= MONTH_CHECK_INTERVAL {
                         state.last_month_check = Instant::now();
-                        state.check_month(today);
+                        state.check_month(today, lang);
                     }
 
                     views::dashboard::show(ui, state, today);
