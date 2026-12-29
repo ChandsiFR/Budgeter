@@ -19,6 +19,9 @@ pub fn lookup(lang: Lang, key: &str) -> Option<&'static str> {
 
 fn en(key: &str) -> Option<&'static str> {
     match key {
+        "web.mark_paid" => Some("Mark paid"),
+        "web.mark_unpaid" => Some("Mark unpaid"),
+        "web.back" => Some("Back to this month"),
         "month.start_next" => Some("Start next month"),
         "month.start_next_tooltip" => Some("Close {current} and start {next}"),
         "start_next.title" => Some("Start {month}?"),
@@ -191,6 +194,9 @@ fn en(key: &str) -> Option<&'static str> {
 
 fn fr(key: &str) -> Option<&'static str> {
     match key {
+        "web.mark_paid" => Some("Marquer payée"),
+        "web.mark_unpaid" => Some("Marquer impayée"),
+        "web.back" => Some("Retour à ce mois"),
         "month.start_next" => Some("Commencer le mois suivant"),
         "month.start_next_tooltip" => Some("Clôturer {current} et commencer {next}"),
         "start_next.title" => Some("Commencer {month} ?"),
@@ -373,6 +379,9 @@ fn fr(key: &str) -> Option<&'static str> {
 
 fn es(key: &str) -> Option<&'static str> {
     match key {
+        "web.mark_paid" => Some("Marcar como pagada"),
+        "web.mark_unpaid" => Some("Marcar como no pagada"),
+        "web.back" => Some("Volver a este mes"),
         "month.start_next" => Some("Empezar el mes siguiente"),
         "month.start_next_tooltip" => Some("Cerrar {current} y empezar {next}"),
         "start_next.title" => Some("¿Empezar {month}?"),
@@ -545,6 +554,9 @@ fn es(key: &str) -> Option<&'static str> {
 
 fn de(key: &str) -> Option<&'static str> {
     match key {
+        "web.mark_paid" => Some("Als bezahlt markieren"),
+        "web.mark_unpaid" => Some("Als unbezahlt markieren"),
+        "web.back" => Some("Zurück zu diesem Monat"),
         "month.start_next" => Some("Nächsten Monat starten"),
         "month.start_next_tooltip" => Some("{current} abschließen und {next} starten"),
         "start_next.title" => Some("{month} starten?"),
@@ -725,6 +737,9 @@ fn de(key: &str) -> Option<&'static str> {
 
 fn zh(key: &str) -> Option<&'static str> {
     match key {
+        "web.mark_paid" => Some("标记为已付"),
+        "web.mark_unpaid" => Some("标记为未付"),
+        "web.back" => Some("返回本月"),
         "month.start_next" => Some("开始下个月"),
         "month.start_next_tooltip" => Some("关闭 {current} 并开始 {next}"),
         "start_next.title" => Some("开始 {month}？"),
@@ -877,6 +892,9 @@ fn zh(key: &str) -> Option<&'static str> {
 
 fn ja(key: &str) -> Option<&'static str> {
     match key {
+        "web.mark_paid" => Some("支払い済みにする"),
+        "web.mark_unpaid" => Some("未払いに戻す"),
+        "web.back" => Some("今月に戻る"),
         "month.start_next" => Some("次の月を始める"),
         "month.start_next_tooltip" => Some("{current} を閉じて {next} を始める"),
         "start_next.title" => Some("{month} を始めますか？"),
@@ -1043,6 +1061,9 @@ fn ja(key: &str) -> Option<&'static str> {
 
 fn ko(key: &str) -> Option<&'static str> {
     match key {
+        "web.mark_paid" => Some("납부 완료로 표시"),
+        "web.mark_unpaid" => Some("미납으로 되돌리기"),
+        "web.back" => Some("이번 달로 돌아가기"),
         "month.start_next" => Some("다음 달 시작"),
         "month.start_next_tooltip" => Some("{current} 닫고 {next} 시작"),
         "start_next.title" => Some("{month} 시작할까요?"),
@@ -1209,6 +1230,9 @@ fn ko(key: &str) -> Option<&'static str> {
 
 fn ar(key: &str) -> Option<&'static str> {
     match key {
+        "web.mark_paid" => Some("تحديد كمدفوع"),
+        "web.mark_unpaid" => Some("تحديد كغير مدفوع"),
+        "web.back" => Some("العودة إلى هذا الشهر"),
         "month.start_next" => Some("بدء الشهر التالي"),
         "month.start_next_tooltip" => Some("إغلاق {current} وبدء {next}"),
         "start_next.title" => Some("بدء {month}؟"),
@@ -1369,6 +1393,9 @@ fn ar(key: &str) -> Option<&'static str> {
 
 fn hi(key: &str) -> Option<&'static str> {
     match key {
+        "web.mark_paid" => Some("भुगतान हो गया चिह्नित करें"),
+        "web.mark_unpaid" => Some("भुगतान बाकी चिह्नित करें"),
+        "web.back" => Some("इस महीने पर वापस जाएँ"),
         "month.start_next" => Some("अगला महीना शुरू करें"),
         "month.start_next_tooltip" => Some("{current} बंद करें और {next} शुरू करें"),
         "start_next.title" => Some("{month} शुरू करें?"),
@@ -1531,6 +1558,9 @@ fn hi(key: &str) -> Option<&'static str> {
 
 fn id(key: &str) -> Option<&'static str> {
     match key {
+        "web.mark_paid" => Some("Tandai sudah dibayar"),
+        "web.mark_unpaid" => Some("Tandai belum dibayar"),
+        "web.back" => Some("Kembali ke bulan ini"),
         "month.start_next" => Some("Mulai bulan berikutnya"),
         "month.start_next_tooltip" => Some("Tutup {current} dan mulai {next}"),
         "start_next.title" => Some("Mulai {month}?"),
@@ -1707,6 +1737,9 @@ fn id(key: &str) -> Option<&'static str> {
 
 fn ru(key: &str) -> Option<&'static str> {
     match key {
+        "web.mark_paid" => Some("Отметить оплаченным"),
+        "web.mark_unpaid" => Some("Отметить неоплаченным"),
+        "web.back" => Some("Вернуться к этому месяцу"),
         "month.start_next" => Some("Начать следующий месяц"),
         "month.start_next_tooltip" => Some("Закрыть {current} и начать {next}"),
         "start_next.title" => Some("Начать {month}?"),
@@ -1883,6 +1916,9 @@ fn ru(key: &str) -> Option<&'static str> {
 
 fn pt(key: &str) -> Option<&'static str> {
     match key {
+        "web.mark_paid" => Some("Marcar como paga"),
+        "web.mark_unpaid" => Some("Marcar como não paga"),
+        "web.back" => Some("Voltar para este mês"),
         "month.start_next" => Some("Iniciar o próximo mês"),
         "month.start_next_tooltip" => Some("Fechar {current} e iniciar {next}"),
         "start_next.title" => Some("Iniciar {month}?"),
