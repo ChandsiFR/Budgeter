@@ -6,6 +6,8 @@ use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoadNotice {
@@ -56,12 +58,74 @@ fn backup_path(path: &Path) -> PathBuf {
     append_suffix(path, ".bak")
 }
 
-fn backup_tmp_path(path: &Path) -> PathBuf {
-    append_suffix(path, ".bak.tmp")
-}
-
 fn tmp_path(path: &Path) -> PathBuf {
     append_suffix(path, ".tmp")
+}
+
+static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
+
+/// Unique per-write temp path, so two processes or threads saving at once
+/// never share a temp file.
+fn unique_tmp_path(path: &Path, tag: &str) -> PathBuf {
+    let n = NEXT_TMP.fetch_add(1, Ordering::Relaxed);
+    append_suffix(path, &format!(".{tag}.tmp-{}-{n}", std::process::id()))
+}
+
+/// Stamp of a file: byte length plus modification time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileStamp {
+    pub len: u64,
+    pub modified: SystemTime,
+}
+
+/// Stamp of the file at `path`, or `None` when it is missing or unreadable.
+pub fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let meta = fs::metadata(path).ok()?;
+    Some(FileStamp {
+        len: meta.len(),
+        modified: meta.modified().ok()?,
+    })
+}
+
+/// Read and validate only the primary file; never recovers, backs up or writes.
+pub fn read_primary(path: &Path) -> Option<BudgetData> {
+    let bytes = fs::read(path).ok()?;
+    match parse_budget_bytes(&bytes) {
+        ParsedFile::Valid(data) => Some(data),
+        _ => None,
+    }
+}
+
+/// Held for as long as the exclusive cross-process lock must stay alive.
+/// Dropping the guard (or process exit) releases the OS lock.
+pub struct FileLock {
+    _file: fs::File,
+}
+
+/// Take an exclusive OS lock on `<path>.lock`. This serializes
+/// read-modify-write between the desktop app and the companion server.
+pub fn lock_exclusive(path: &Path) -> Result<FileLock, StorageError> {
+    let lock_path = append_suffix(path, ".lock");
+    if let Some(parent) = lock_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|error| {
+            StorageError::Io(format!("Could not create {}: {error}", parent.display()))
+        })?;
+    }
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+        .map_err(|error| {
+            StorageError::Io(format!("Could not open {}: {error}", lock_path.display()))
+        })?;
+    file.lock().map_err(|error| {
+        StorageError::Io(format!("Could not lock {}: {error}", lock_path.display()))
+    })?;
+    Ok(FileLock { _file: file })
 }
 
 /// `%APPDATA%\Budgeter\budget.json` on Windows (or the platform equivalent).
@@ -198,7 +262,7 @@ pub fn load(path: &Path) -> LoadOutcome {
 /// Write bytes atomically: temp file in the same directory, flush + sync, then
 /// rename over the destination. Removes the temp file on failure.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), StorageError> {
-    let tmp = tmp_path(path);
+    let tmp = unique_tmp_path(path, "write");
     let result = (|| -> io::Result<()> {
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
@@ -239,7 +303,7 @@ pub fn save(path: &Path, data: &BudgetData) -> Result<(), StorageError> {
 
     if path.exists() {
         let backup = backup_path(path);
-        let backup_tmp = backup_tmp_path(path);
+        let backup_tmp = unique_tmp_path(path, "bak");
         let result = fs::copy(path, &backup_tmp).and_then(|_| fs::rename(&backup_tmp, &backup));
         if let Err(error) = result {
             let _ = fs::remove_file(&backup_tmp);
@@ -564,5 +628,102 @@ mod tests {
         assert!(dir_path.is_dir());
         assert!(!bak(&dir_path).exists());
         assert!(matches!(load(&dir_path), LoadOutcome::Unreadable { .. }));
+    }
+
+    #[test]
+    fn file_stamp_and_read_primary_roundtrip() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("budget.json");
+        assert!(file_stamp(&path).is_none());
+        assert!(read_primary(&path).is_none());
+
+        let a = budget_a();
+        save(&path, &a).unwrap();
+        let first = file_stamp(&path).expect("stamp after save");
+        assert_eq!(first.len, fs::metadata(&path).unwrap().len());
+        assert_eq!(read_primary(&path), Some(a.clone()));
+
+        let b = budget_b();
+        save(&path, &b).unwrap();
+        let second = file_stamp(&path).expect("stamp after second save");
+        assert_ne!(first, second);
+        assert_eq!(read_primary(&path), Some(b));
+
+        // Corrupt primary: read_primary returns None and changes nothing.
+        fs::write(&path, "{ broken").unwrap();
+        let broken = fs::read(&path).unwrap();
+        let backup_before = fs::read(bak(&path)).unwrap();
+        assert!(read_primary(&path).is_none());
+        assert_eq!(fs::read(&path).unwrap(), broken);
+        assert_eq!(fs::read(bak(&path)).unwrap(), backup_before);
+
+        // Newer version: None and untouched, no backup created.
+        let newer = dir.path().join("newer.json");
+        fs::write(&newer, r#"{"version":2}"#).unwrap();
+        assert!(read_primary(&newer).is_none());
+        assert_eq!(fs::read(&newer).unwrap(), br#"{"version":2}"#);
+        assert!(!bak(&newer).exists());
+    }
+
+    #[test]
+    fn concurrent_atomic_writes_leave_a_valid_primary() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("budget.json");
+        let bytes_a = serde_json::to_vec_pretty(&budget_a()).unwrap();
+        let bytes_b = serde_json::to_vec_pretty(&budget_b()).unwrap();
+        let mut handles = Vec::new();
+        for bytes in [bytes_a, bytes_b] {
+            let path = path.clone();
+            handles.push(std::thread::spawn(move || {
+                for _ in 0..30 {
+                    write_atomic(&path, &bytes).unwrap();
+                    std::thread::yield_now();
+                }
+            }));
+        }
+        for handle in handles {
+            handle.join().unwrap();
+        }
+        let final_data = read_primary(&path).expect("primary must stay a valid budget");
+        assert!(final_data == budget_a() || final_data == budget_b());
+        let leftovers: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+            .filter(|name| name.contains(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
+    }
+
+    #[test]
+    fn lock_exclusive_serializes_read_modify_write() {
+        let dir = tempdir().unwrap();
+        let target = dir.path().join("budget.json");
+        let counter = dir.path().join("counter.txt");
+        let mut handles = Vec::new();
+        for _ in 0..2 {
+            let target = target.clone();
+            let counter = counter.clone();
+            handles.push(std::thread::spawn(move || {
+                for _ in 0..25 {
+                    let _guard = lock_exclusive(&target).unwrap();
+                    let n: u32 = fs::read_to_string(&counter)
+                        .ok()
+                        .and_then(|text| text.trim().parse().ok())
+                        .unwrap_or(0);
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                    fs::write(&counter, (n + 1).to_string()).unwrap();
+                }
+            }));
+        }
+        for handle in handles {
+            handle.join().unwrap();
+        }
+        let final_n: u32 = fs::read_to_string(&counter)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert_eq!(final_n, 50);
+        assert!(append_suffix(&target, ".lock").exists());
     }
 }
