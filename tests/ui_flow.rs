@@ -58,6 +58,7 @@ fn demo_ui() -> BudgetUi {
         month.set_bill_paid(ids[1], true, today()).unwrap();
     }
     BudgetUi {
+        last_synced: data.clone(),
         data,
         selected_idx: 0,
         storage_path: PathBuf::from("unused.json"),
@@ -71,6 +72,8 @@ fn demo_ui() -> BudgetUi {
         start_next_open: false,
         check_label: String::new(),
         check_amount_cents: 0,
+        known_file_stamp: None,
+        last_disk_check: Instant::now(),
     }
 }
 
@@ -131,6 +134,7 @@ fn history_ui() -> BudgetUi {
             .unwrap();
     }
     BudgetUi {
+        last_synced: data.clone(),
         data,
         selected_idx: 1,
         storage_path: PathBuf::from("unused.json"),
@@ -144,6 +148,8 @@ fn history_ui() -> BudgetUi {
         start_next_open: false,
         check_label: String::new(),
         check_amount_cents: 0,
+        known_file_stamp: None,
+        last_disk_check: Instant::now(),
     }
 }
 
@@ -614,4 +620,191 @@ fn start_next_month_button_confirms_and_closes_previous_month() {
             .any(|b| b.text.contains("February 2027"))
     );
     state.data.validate().unwrap();
+}
+
+fn ui_with_temp_data(data: BudgetData) -> (tempfile::TempDir, BudgetUi) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("budget.json");
+    budgeter::storage::save(&path, &data).unwrap();
+    let known_file_stamp = budgeter::storage::file_stamp(&path);
+    let mut ui = demo_ui();
+    ui.data = data.clone();
+    ui.last_synced = data;
+    ui.storage_path = path;
+    ui.needs_save = false;
+    ui.save_error = None;
+    ui.known_file_stamp = known_file_stamp;
+    ui.selected_idx = ui.open_idx();
+    ui.last_disk_check = Instant::now() - std::time::Duration::from_secs(5);
+    (dir, ui)
+}
+
+fn force_poll(state: &mut BudgetUi, ctx: &Context) {
+    state.last_disk_check = Instant::now() - std::time::Duration::from_secs(5);
+    state.poll_disk(ctx);
+}
+
+#[test]
+fn external_save_is_reloaded_on_poll() {
+    let ctx = setup();
+    let base = demo_ui().data;
+    let (_dir, mut state) = ui_with_temp_data(base.clone());
+
+    // Phone/companion adds a purchase and changes a salary in the file.
+    let mut phone = base.clone();
+    let lamp = phone.alloc_id();
+    phone
+        .open_month_mut()
+        .add_purchase(lamp, "Phone lamp", 4200, today())
+        .unwrap();
+    let salary = phone.open_month().income[0].id;
+    phone
+        .open_month_mut()
+        .set_income_amount(salary, 190000)
+        .unwrap();
+    budgeter::storage::save(&state.storage_path, &phone).unwrap();
+    force_poll(&mut state, &ctx);
+    assert_eq!(state.data, phone);
+    assert_eq!(state.data.open_month().income[0].amount_cents, 190000);
+    assert!(
+        state
+            .data
+            .open_month()
+            .purchases
+            .iter()
+            .any(|purchase| purchase.label == "Phone lamp")
+    );
+    assert!(
+        !state.reload_if_safe(&ctx),
+        "second poll without changes is a no-op"
+    );
+
+    // A phone-triggered rollover makes the desktop follow to the new open month.
+    let mut rolled = state.data.clone();
+    assert!(matches!(
+        ensure_open_month(&mut rolled, NaiveDate::from_ymd_opt(2027, 1, 2).unwrap()),
+        budgeter::lifecycle::MonthChange::RolledOver { .. }
+    ));
+    budgeter::storage::save(&state.storage_path, &rolled).unwrap();
+    force_poll(&mut state, &ctx);
+    assert_eq!(state.data, rolled);
+    assert_eq!(state.data.months.len(), 2);
+    assert_eq!(state.selected_idx, state.open_idx());
+
+    // Viewing a closed month preserves that month across a reload.
+    state.selected_idx = 0;
+    let mut changed = state.data.clone();
+    let salary = changed.open_month().income[0].id;
+    changed
+        .open_month_mut()
+        .set_income_amount(salary, 188000)
+        .unwrap();
+    budgeter::storage::save(&state.storage_path, &changed).unwrap();
+    force_poll(&mut state, &ctx);
+    assert_eq!(state.data, changed);
+    assert_eq!(state.selected_idx, 0, "closed-month selection stays put");
+}
+
+#[test]
+fn reload_deferred_while_dialog_open_or_field_focused() {
+    let ctx = setup();
+    let base = demo_ui().data;
+    let (_dir, mut state) = ui_with_temp_data(base.clone());
+
+    let mut phone = base.clone();
+    let snack = phone.alloc_id();
+    phone
+        .open_month_mut()
+        .add_purchase(snack, "Phone snack", 300, today())
+        .unwrap();
+    budgeter::storage::save(&state.storage_path, &phone).unwrap();
+
+    state.bill_dialog = Some(budgeter::views::bill_dialog::BillDialog::add());
+    assert!(!state.reload_if_safe(&ctx), "dialog defers reload");
+    assert_eq!(state.data, base);
+    state.bill_dialog = None;
+    assert!(state.reload_if_safe(&ctx));
+    assert_eq!(state.data, phone);
+
+    // Focus on a text field also defers until focus is released.
+    let mut phone2 = state.data.clone();
+    let coffee = phone2.alloc_id();
+    phone2
+        .open_month_mut()
+        .add_purchase(coffee, "Phone coffee", 200, today())
+        .unwrap();
+    budgeter::storage::save(&state.storage_path, &phone2).unwrap();
+    let field = views::check_card::amount_field_id();
+    ctx.memory_mut(|memory| memory.request_focus(field));
+    for _ in 0..2 {
+        run_frame(&ctx, &mut state, Vec::new());
+    }
+    assert!(ctx.memory(|memory| memory.focused().is_some()));
+    assert!(!state.reload_if_safe(&ctx), "focused field defers reload");
+    assert_eq!(state.data, phone);
+    ctx.memory_mut(|memory| memory.surrender_focus(field));
+    for _ in 0..2 {
+        run_frame(&ctx, &mut state, Vec::new());
+    }
+    assert!(ctx.memory(|memory| memory.focused().is_none()));
+    assert!(state.reload_if_safe(&ctx));
+    assert_eq!(state.data, phone2);
+}
+
+#[test]
+fn save_merges_external_changes_into_local_save() {
+    let base = demo_ui().data;
+    let (_dir, mut state) = ui_with_temp_data(base.clone());
+
+    // Phone edits the file while the desktop still holds the old copy.
+    let mut phone = base.clone();
+    let lamp = phone.alloc_id();
+    phone
+        .open_month_mut()
+        .add_purchase(lamp, "Phone lamp", 4200, today())
+        .unwrap();
+    let rent = phone.open_month().bills[0].id;
+    phone
+        .open_month_mut()
+        .set_bill_paid(rent, true, today())
+        .unwrap();
+    budgeter::storage::save(&state.storage_path, &phone).unwrap();
+
+    // Desktop makes an unrelated edit and saves.
+    let salary = state.data.open_month().income[0].id;
+    state
+        .data
+        .open_month_mut()
+        .set_income_amount(salary, 195000)
+        .unwrap();
+    state.needs_save = true;
+    state.persist().expect("save should succeed");
+
+    let disk = budgeter::storage::read_primary(&state.storage_path).expect("valid file");
+    let dec = disk.open_month();
+    assert_eq!(dec.income[0].amount_cents, 195000, "desktop edit kept");
+    assert!(
+        dec.purchases
+            .iter()
+            .any(|purchase| purchase.label == "Phone lamp"),
+        "phone purchase merged into the desktop save"
+    );
+    assert!(
+        dec.bills.iter().find(|bill| bill.id == rent).unwrap().paid,
+        "phone paid toggle merged into the desktop save"
+    );
+    assert_eq!(state.data, disk);
+    assert_eq!(state.last_synced, disk);
+}
+
+#[test]
+fn invalid_external_file_is_ignored() {
+    let ctx = setup();
+    let base = demo_ui().data;
+    let (_dir, mut state) = ui_with_temp_data(base.clone());
+    std::fs::write(&state.storage_path, "{ broken").unwrap();
+    assert!(!state.reload_if_safe(&ctx));
+    assert_eq!(state.data, base);
+    force_poll(&mut state, &ctx);
+    assert_eq!(state.data, base);
 }

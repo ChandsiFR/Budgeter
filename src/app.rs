@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const MONTH_CHECK_INTERVAL: Duration = Duration::from_secs(60);
+const DISK_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 pub struct Banner {
     pub kind: BannerKind,
@@ -37,6 +38,11 @@ pub struct BudgetUi {
     pub start_next_open: bool,
     pub check_label: String,
     pub check_amount_cents: Cents,
+    /// Last known stamp of the budget file on disk (desktop + phone edits).
+    pub known_file_stamp: Option<storage::FileStamp>,
+    pub last_disk_check: Instant,
+    /// Last data known to be on disk, used as the merge base for saves.
+    pub last_synced: BudgetData,
 }
 
 impl BudgetUi {
@@ -94,6 +100,87 @@ impl BudgetUi {
         self.check_label.clear();
         self.check_amount_cents = 0;
     }
+
+    fn selected_month_key(&self) -> Option<String> {
+        let idx = self
+            .selected_idx
+            .min(self.data.months.len().saturating_sub(1));
+        self.data.months.get(idx).map(|month| month.key.clone())
+    }
+
+    fn reselect_after_data_change(&mut self, was_open: bool, selected_key: Option<String>) {
+        self.selected_idx = if was_open {
+            self.open_idx()
+        } else {
+            selected_key
+                .and_then(|key| self.data.months.iter().position(|month| month.key == key))
+                .unwrap_or_else(|| self.open_idx())
+        };
+    }
+
+    /// Poll the budget file at most twice a second and reload it when the
+    /// phone companion (or anything else) changed it and the UI is idle.
+    pub fn poll_disk(&mut self, ctx: &egui::Context) {
+        if self.last_disk_check.elapsed() < DISK_POLL_INTERVAL {
+            return;
+        }
+        self.last_disk_check = Instant::now();
+        let _ = self.reload_if_safe(ctx);
+    }
+
+    /// Reload the primary file if its stamp changed and it is safe to do so
+    /// (no pending save, no open dialog, no focused text field). Returns true
+    /// when the in-memory data was replaced.
+    pub fn reload_if_safe(&mut self, ctx: &egui::Context) -> bool {
+        if self.needs_save
+            || self.save_error.is_some()
+            || self.settings_dialog.is_some()
+            || self.bill_dialog.is_some()
+            || self.delete_bill.is_some()
+            || self.start_next_open
+            || ctx.memory(|memory| memory.focused().is_some())
+        {
+            return false;
+        }
+        let stamp = storage::file_stamp(&self.storage_path);
+        if stamp == self.known_file_stamp {
+            return false;
+        }
+        let Some(disk) = storage::read_primary(&self.storage_path) else {
+            return false;
+        };
+        let was_open = self.selected_is_open();
+        let selected_key = self.selected_month_key();
+        self.data = disk;
+        self.last_synced = self.data.clone();
+        self.reselect_after_data_change(was_open, selected_key);
+        self.known_file_stamp = stamp;
+        true
+    }
+
+    /// Save the open month, merging unrelated phone edits first. Holds the
+    /// cross-process file lock, so the server cannot interleave its own
+    /// load-modify-save while the desktop is writing.
+    pub fn persist(&mut self) -> Result<(), storage::StorageError> {
+        let _lock = storage::lock_exclusive(&self.storage_path)?;
+        let stamp = storage::file_stamp(&self.storage_path);
+        if stamp != self.known_file_stamp
+            && let Some(disk) = storage::read_primary(&self.storage_path)
+            && disk != self.last_synced
+        {
+            let merged = crate::sync::merge(&self.last_synced, &disk, &self.data);
+            if merged.validate().is_ok() {
+                let was_open = self.selected_is_open();
+                let selected_key = self.selected_month_key();
+                self.data = merged;
+                self.reselect_after_data_change(was_open, selected_key);
+            }
+        }
+        storage::save(&self.storage_path, &self.data)?;
+        self.last_synced = self.data.clone();
+        self.known_file_stamp = storage::file_stamp(&self.storage_path);
+        Ok(())
+    }
 }
 
 struct RecoveryScreen {
@@ -121,7 +208,9 @@ impl BudgeterApp {
                 let mut data = BudgetData::new_empty();
                 ensure_open_month(&mut data, today);
                 let selected_idx = data.months.len().saturating_sub(1);
+                let known_file_stamp = storage::file_stamp(&path);
                 Screen::Budget(Box::new(BudgetUi {
+                    last_synced: data.clone(),
                     data,
                     selected_idx,
                     storage_path: path,
@@ -135,13 +224,17 @@ impl BudgeterApp {
                     start_next_open: false,
                     check_label: String::new(),
                     check_amount_cents: 0,
+                    known_file_stamp,
+                    last_disk_check: Instant::now(),
                 }))
             }
             LoadOutcome::Loaded { data, notice } => {
                 let lang = data.settings.language;
                 i18n::set_lang(&cc.egui_ctx, lang);
                 let selected_idx = data.months.len().saturating_sub(1);
+                let known_file_stamp = storage::file_stamp(&path);
                 let mut state = BudgetUi {
+                    last_synced: data.clone(),
                     data,
                     selected_idx,
                     storage_path: path,
@@ -155,6 +248,8 @@ impl BudgeterApp {
                     start_next_open: false,
                     check_label: String::new(),
                     check_amount_cents: 0,
+                    known_file_stamp,
+                    last_disk_check: Instant::now(),
                 };
                 if notice == Some(LoadNotice::RecoveredFromBackup) {
                     state.banners.push(Banner {
@@ -309,6 +404,10 @@ impl eframe::App for BudgeterApp {
                         state.check_month(today, lang);
                     }
 
+                    // Keep polling the file so phone edits appear without input.
+                    ui.ctx().request_repaint_after(DISK_POLL_INTERVAL);
+                    state.poll_disk(ui.ctx());
+
                     views::dashboard::show(ui, state, today);
                     let ctx = ui.ctx().clone();
                     views::bill_dialog::show(&ctx, state, today);
@@ -316,13 +415,12 @@ impl eframe::App for BudgeterApp {
                     views::start_next_dialog::show(&ctx, state, today);
 
                     if state.needs_save {
-                        match storage::save(&state.storage_path, &state.data) {
+                        state.needs_save = false;
+                        match state.persist() {
                             Ok(()) => {
-                                state.needs_save = false;
                                 state.save_error = None;
                             }
                             Err(error) => {
-                                state.needs_save = false;
                                 state.save_error = Some(error.to_string());
                             }
                         }
@@ -335,7 +433,7 @@ impl eframe::App for BudgeterApp {
         if let Screen::Budget(state) = &mut self.screen
             && (state.needs_save || state.save_error.is_some())
         {
-            let _ = storage::save(&state.storage_path, &state.data);
+            let _ = state.persist();
         }
     }
 }
