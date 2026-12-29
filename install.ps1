@@ -182,7 +182,21 @@ try {
         Write-Warning "Add $cargoBin to your PATH to use the 'budgeter' command (press Win+R and type budgeter)."
     }
 
-    Start-Process -FilePath $serverExe -WindowStyle Hidden | Out-Null
+    # The installed server must always use the real default data path and port:
+    # never let a caller's dev/QA overrides leak into the background process.
+    $savedData = $env:BUDGETER_DATA
+    $savedPort = $env:BUDGETER_PORT
+    $savedLog = $env:BUDGETER_SERVER_LOG
+    Remove-Item Env:BUDGETER_DATA -ErrorAction SilentlyContinue
+    Remove-Item Env:BUDGETER_PORT -ErrorAction SilentlyContinue
+    Remove-Item Env:BUDGETER_SERVER_LOG -ErrorAction SilentlyContinue
+    try {
+        Start-Process -FilePath $serverExe -WindowStyle Hidden | Out-Null
+    } finally {
+        if ($null -ne $savedData) { $env:BUDGETER_DATA = $savedData }
+        if ($null -ne $savedPort) { $env:BUDGETER_PORT = $savedPort }
+        if ($null -ne $savedLog) { $env:BUDGETER_SERVER_LOG = $savedLog }
+    }
     $healthy = Wait-Health -Port $ServerPort
     if (-not $healthy) {
         Write-Warning "The companion server did not answer on http://127.0.0.1:$ServerPort/healthz. See $env:LOCALAPPDATA\Budgeter\server.log"

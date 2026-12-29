@@ -204,6 +204,9 @@ try {
     Assert-True (Test-Path -LiteralPath $env:BUDGETER_DATA) 'app used BUDGETER_DATA temp file'
 
     # 3. Second install while the installed app is running: it must close it and refresh copies.
+    # Remove the temp budget first: a correctly started installed server must
+    # use the real default data path, never this caller's BUDGETER_DATA.
+    Remove-Item -LiteralPath $env:BUDGETER_DATA -Force -ErrorAction SilentlyContinue
     $second = Invoke-Installer
     if ($second.Code -ne 0) { Write-Host $second.Output; throw "FAIL: second install exited $($second.Code)" }
     Assert-True ($second.Code -eq 0) 'second install (while app runs) exits 0'
@@ -215,6 +218,7 @@ try {
     Assert-BothShortcuts
     Assert-StartupShortcut
     Assert-ServerHealthy
+    Assert-True (-not (Test-Path -LiteralPath $env:BUDGETER_DATA)) 'installed server ignores caller BUDGETER_DATA override'
 
     # 4. Caller redirects stderr with ErrorActionPreference=Stop: install must stay safe.
     $wrapper = Join-Path $tmp 'stderr-check.ps1'

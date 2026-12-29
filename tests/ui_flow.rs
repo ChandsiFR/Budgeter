@@ -808,3 +808,76 @@ fn invalid_external_file_is_ignored() {
     force_poll(&mut state, &ctx);
     assert_eq!(state.data, base);
 }
+
+#[test]
+fn check_month_adopts_phone_rollover_even_with_dialog_open() {
+    let ctx = setup();
+    let base = demo_ui().data;
+    let (_dir, mut state) = ui_with_temp_data(base.clone());
+    let jan_day = NaiveDate::from_ymd_opt(2027, 1, 2).unwrap();
+
+    // Phone rolled the file into January and recorded a purchase there.
+    let mut phone = base.clone();
+    ensure_open_month(&mut phone, jan_day);
+    let lamp = phone.alloc_id();
+    phone
+        .open_month_mut()
+        .add_purchase(lamp, "Phone new-year lamp", 4200, jan_day)
+        .unwrap();
+    budgeter::storage::save(&state.storage_path, &phone).unwrap();
+
+    // Desktop has a dialog open when its own month tick fires.
+    state.bill_dialog = Some(budgeter::views::bill_dialog::BillDialog::add());
+    assert!(state.data.open_month().key == "2026-12");
+    let moved = state.check_month(jan_day, budgeter::i18n::Lang::English);
+    assert!(moved, "desktop adopts the phone's rolled month");
+    assert_eq!(state.data, phone);
+    assert_eq!(state.data.open_month().key, "2027-01");
+    assert_eq!(state.selected_idx, state.open_idx());
+    assert!(state.bill_dialog.is_none(), "stale dialog is discarded");
+    assert!(
+        state
+            .data
+            .open_month()
+            .purchases
+            .iter()
+            .any(|purchase| purchase.label == "Phone new-year lamp"),
+        "phone purchase in the new month survives"
+    );
+    assert!(!state.needs_save, "adopted data already matches disk");
+    let _ = ctx;
+}
+
+#[test]
+fn persist_keeps_phone_edits_when_both_sides_rolled() {
+    let base = demo_ui().data;
+    let (_dir, mut state) = ui_with_temp_data(base.clone());
+    let jan_day = NaiveDate::from_ymd_opt(2027, 1, 2).unwrap();
+
+    // Desktop's own rollover runs before the phone's save lands.
+    assert!(state.check_month(jan_day, budgeter::i18n::Lang::English));
+    assert_eq!(state.data.open_month().key, "2027-01");
+    assert!(state.needs_save);
+
+    let mut phone = base.clone();
+    ensure_open_month(&mut phone, jan_day);
+    let coffee = phone.alloc_id();
+    phone
+        .open_month_mut()
+        .add_purchase(coffee, "Phone January coffee", 250, jan_day)
+        .unwrap();
+    budgeter::storage::save(&state.storage_path, &phone).unwrap();
+
+    state.needs_save = false;
+    state.persist().expect("merged save succeeds");
+    let disk = budgeter::storage::read_primary(&state.storage_path).expect("valid file");
+    assert_eq!(disk.open_month().key, "2027-01");
+    assert!(
+        disk.open_month()
+            .purchases
+            .iter()
+            .any(|purchase| purchase.label == "Phone January coffee"),
+        "phone purchase from the same rollover survives the desktop save"
+    );
+    assert_eq!(state.data, disk);
+}

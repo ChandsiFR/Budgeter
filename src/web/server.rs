@@ -14,7 +14,7 @@ const SECURITY_HEADERS: [(&str, &str); 4] = [
     ("Referrer-Policy", "no-referrer"),
     (
         "Content-Security-Policy",
-        "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; script-src 'self'; form-action 'self'; base-uri 'none'",
+        "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; script-src 'self'; form-action 'self'; manifest-src 'self'; base-uri 'none'",
     ),
     ("X-Frame-Options", "DENY"),
 ];
@@ -198,6 +198,10 @@ mod tests {
         assert!(health.contains("ok"));
         assert!(health.contains("X-Content-Type-Options: nosniff"));
         assert!(health.contains("Content-Security-Policy:"));
+        assert!(
+            health.contains("manifest-src 'self'"),
+            "CSP must allow the web manifest: {health}"
+        );
         assert!(health.contains("Cache-Control: no-store"));
 
         let body = "label=Coffee&amount=3,20";

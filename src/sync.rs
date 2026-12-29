@@ -125,6 +125,40 @@ fn dedupe_ids<T: MergeRow>(rows: &mut [T], used: &mut HashSet<Id>, next_id: &mut
     }
 }
 
+/// True when `candidate` is exactly what automatic rollover would create from
+/// `previous` (same income labels/amounts, repeating bills unpaid, same rate
+/// and targets, no purchases), ignoring freshly allocated row ids.
+fn is_pristine_carry(candidate: &Month, previous: &Month) -> bool {
+    if candidate.savings_rate_pct != previous.savings_rate_pct
+        || candidate.bills_target_pct != previous.bills_target_pct
+        || candidate.savings_target_pct != previous.savings_target_pct
+        || !candidate.purchases.is_empty()
+    {
+        return false;
+    }
+    let income_matches = candidate.income.len() == previous.income.len()
+        && candidate
+            .income
+            .iter()
+            .zip(previous.income.iter())
+            .all(|(c, p)| c.label == p.label && c.amount_cents == p.amount_cents);
+    let previous_bills: Vec<&Bill> = previous.bills.iter().filter(|bill| bill.repeats).collect();
+    let bills_match = candidate.bills.len() == previous_bills.len()
+        && candidate
+            .bills
+            .iter()
+            .zip(previous_bills.iter())
+            .all(|(c, p)| {
+                c.name == p.name
+                    && c.amount_cents == p.amount_cents
+                    && c.due_day == p.due_day
+                    && c.repeats
+                    && !c.paid
+                    && c.paid_on.is_none()
+            });
+    income_matches && bills_match
+}
+
 /// Merge `local` (the desktop's in-memory edit) with `disk` (what the phone or
 /// server wrote) relative to `base` (the last data both sides agreed on).
 pub fn merge(base: &BudgetData, disk: &BudgetData, local: &BudgetData) -> BudgetData {
@@ -145,7 +179,17 @@ pub fn merge(base: &BudgetData, disk: &BudgetData, local: &BudgetData) -> Budget
             (Some(b), Some(d), Some(l)) => merge_month(b, d, l),
             (Some(_), Some(d), None) => d.clone(),
             (Some(_), None, Some(l)) => l.clone(),
-            (None, Some(_), Some(l)) => l.clone(),
+            (None, Some(d), Some(l)) => {
+                // Both sides created the same new month independently (e.g.
+                // the 1st of the month). If one side is just a pristine
+                // rollover, the other side's copy (which may already contain
+                // edits made in the new month) wins.
+                match base.months.last() {
+                    Some(previous) if is_pristine_carry(l, previous) => d.clone(),
+                    Some(previous) if is_pristine_carry(d, previous) => l.clone(),
+                    _ => l.clone(),
+                }
+            }
             (None, Some(d), None) => d.clone(),
             (None, None, Some(l)) => l.clone(),
             (Some(_), None, None) | (None, None, None) => continue,
@@ -495,5 +539,68 @@ mod tests {
             .unwrap();
         let merged = merge(&base, &disk, &base);
         assert_eq!(summarize(merged.open_month()).purchases_total, 4000);
+    }
+
+    #[test]
+    fn both_sides_rolled_prefers_disk_when_local_is_pristine_carry() {
+        let base = base_data();
+        let mut disk = base.clone();
+        assert!(matches!(
+            ensure_open_month(&mut disk, date(2027, 1, 2)),
+            crate::lifecycle::MonthChange::RolledOver { .. }
+        ));
+        let lamp = disk.alloc_id();
+        disk.open_month_mut()
+            .add_purchase(lamp, "Phone lamp", 3000, date(2027, 1, 2))
+            .unwrap();
+        let rent = bill_id(&disk, "Rent");
+        disk.open_month_mut()
+            .set_bill_paid(rent, true, date(2027, 1, 2))
+            .unwrap();
+
+        // Desktop rolled over on its own (pristine carry-over with its own ids).
+        let mut local = base.clone();
+        assert!(matches!(
+            ensure_open_month(&mut local, date(2027, 1, 2)),
+            crate::lifecycle::MonthChange::RolledOver { .. }
+        ));
+
+        let merged = merge(&base, &disk, &local);
+        merged.validate().unwrap();
+        let jan = month(&merged, "2027-01");
+        assert_eq!(jan.purchases.len(), 1);
+        assert_eq!(jan.purchases[0].label, "Phone lamp");
+        assert!(
+            jan.bills
+                .iter()
+                .any(|bill| bill.name == "Rent" && bill.paid)
+        );
+    }
+
+    #[test]
+    fn both_sides_rolled_prefers_local_when_local_was_edited_and_disk_is_pristine() {
+        let base = base_data();
+        let mut disk = base.clone();
+        assert!(matches!(
+            ensure_open_month(&mut disk, date(2027, 1, 2)),
+            crate::lifecycle::MonthChange::RolledOver { .. }
+        ));
+
+        let mut local = base.clone();
+        assert!(matches!(
+            ensure_open_month(&mut local, date(2027, 1, 2)),
+            crate::lifecycle::MonthChange::RolledOver { .. }
+        ));
+        let salary = local.open_month().income[0].id;
+        local
+            .open_month_mut()
+            .set_income_amount(salary, 195000)
+            .unwrap();
+
+        let merged = merge(&base, &disk, &local);
+        merged.validate().unwrap();
+        let jan = month(&merged, "2027-01");
+        assert_eq!(jan.income[0].amount_cents, 195000);
+        assert!(jan.purchases.is_empty());
     }
 }

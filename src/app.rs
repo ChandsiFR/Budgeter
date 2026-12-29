@@ -1,7 +1,7 @@
 //! Application shell: startup, recovery screen, month tick and save loop.
 
 use crate::i18n::{self, Lang};
-use crate::lifecycle::{MonthChange, can_start_next_month, ensure_open_month};
+use crate::lifecycle::{MonthChange, can_start_next_month, current_month_key, ensure_open_month};
 use crate::model::{BudgetData, Cents};
 use crate::storage::{self, LoadNotice, LoadOutcome};
 use crate::theme::{ThemePref, display, install_fonts, medium, palette, semibold, sync, ui_font};
@@ -59,8 +59,18 @@ impl BudgetUi {
     }
 
     /// Roll the budget forward when the local calendar month has advanced.
-    /// Returns true when a new month was created.
+    /// Returns true when a new month was created (locally or adopted from the
+    /// phone companion's already-rolled file).
     pub fn check_month(&mut self, today: NaiveDate, lang: Lang) -> bool {
+        let today_key = current_month_key(today);
+        let needs_rollover = self
+            .data
+            .months
+            .last()
+            .is_none_or(|month| today_key > month.key);
+        if needs_rollover && self.adopt_phone_rollover(&today_key, lang) {
+            return true;
+        }
         match ensure_open_month(&mut self.data, today) {
             MonthChange::RolledOver { new_key } => {
                 self.enter_new_month(&new_key, lang, "banner.rollover");
@@ -68,6 +78,42 @@ impl BudgetUi {
             }
             MonthChange::Initialized | MonthChange::None => false,
         }
+    }
+
+    /// On a month boundary, if the phone companion has already rolled the file
+    /// into `today_key`, adopt that copy instead of creating our own new month
+    /// (which would later overwrite the phone's edits in the new month).
+    /// Dialogs are stale across a rollover and are discarded, so this is safe
+    /// even when a dialog was open.
+    fn adopt_phone_rollover(&mut self, today_key: &str, lang: Lang) -> bool {
+        let Some(disk) = storage::read_primary(&self.storage_path) else {
+            return false;
+        };
+        if !disk
+            .months
+            .last()
+            .is_some_and(|month| month.key == today_key)
+        {
+            return false;
+        }
+        let was_open = self.selected_is_open();
+        let selected_key = self.selected_month_key();
+        self.data = disk;
+        self.last_synced = self.data.clone();
+        self.reselect_after_data_change(was_open, selected_key);
+        self.known_file_stamp = storage::file_stamp(&self.storage_path);
+        let label = i18n::month_label(lang, today_key);
+        self.banners.push(Banner {
+            kind: BannerKind::Info,
+            text: i18n::tf(lang, "banner.rollover", &[("month", &label)]),
+        });
+        self.settings_dialog = None;
+        self.bill_dialog = None;
+        self.delete_bill = None;
+        self.start_next_open = false;
+        self.check_label.clear();
+        self.check_amount_cents = 0;
+        true
     }
 
     /// Close the open month early and open the next calendar month. Allowed only
