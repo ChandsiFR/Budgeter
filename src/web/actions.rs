@@ -30,10 +30,10 @@ pub struct CheckOutcome {
     pub recordable: bool,
 }
 
-pub fn parse_form(body: &[u8]) -> Result<HashMap<String, String>, ()> {
+pub fn parse_form(body: &[u8]) -> Option<HashMap<String, String>> {
     serde_urlencoded::from_bytes::<Vec<(String, String)>>(body)
+        .ok()
         .map(|pairs| pairs.into_iter().collect())
-        .map_err(|_| ())
 }
 
 pub fn field<'a>(form: &'a HashMap<String, String>, key: &str) -> &'a str {

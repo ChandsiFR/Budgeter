@@ -1,8 +1,9 @@
 //! Phone web companion: the HTTP handler shared by the server binary and the
 //! handler-level tests. Server-rendered HTML forms, no phone-side storage.
 
-mod actions;
+pub mod actions;
 mod render;
+pub mod server;
 #[cfg(test)]
 mod tests;
 
@@ -51,12 +52,7 @@ impl Response {
     }
 
     pub fn html(status: u16, html: String) -> Self {
-        Self::new(
-            status,
-            "text/html; charset=utf-8",
-            html,
-            vec![("Cache-Control", "no-store".to_string())],
-        )
+        Self::new(status, "text/html; charset=utf-8", html, Vec::new())
     }
 
     pub fn redirect(location: String) -> Self {
@@ -64,10 +60,7 @@ impl Response {
             303,
             "text/plain; charset=utf-8",
             "Redirecting…",
-            vec![
-                ("Location", location),
-                ("Cache-Control", "no-store".to_string()),
-            ],
+            vec![("Location", location)],
         )
     }
 
@@ -270,7 +263,7 @@ fn parse_body(
     body: &[u8],
     anchor: &str,
 ) -> Result<std::collections::HashMap<String, String>, Response> {
-    actions::parse_form(body).map_err(|_| redirect_error("err.amount_invalid", anchor))
+    actions::parse_form(body).ok_or_else(|| redirect_error("err.amount_invalid", anchor))
 }
 
 fn open_bill(data: &BudgetData, id: Id) -> Option<Bill> {
