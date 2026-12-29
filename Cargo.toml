@@ -19,6 +19,7 @@ serde_json = "1.0.157"
 chrono = { version = "0.4.46", features = ["serde", "clock"] }
 directories = "6.0.0"
 png = "0.18.1"
+serde_urlencoded = "0.7.1"
 
 [dev-dependencies]
 tempfile = "3.27.0"
