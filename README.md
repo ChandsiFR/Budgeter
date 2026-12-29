@@ -19,7 +19,7 @@ dist\Budgeter.exe
 
 ### Install on this PC (easiest day-to-day)
 
-From the repository folder:
+From the repository folder (this needs the Rust toolchain described under [Development](#development)):
 
 ```powershell
 .\install.ps1
@@ -31,9 +31,11 @@ It builds the latest release and installs it for your user only — no admin rig
 
 - the app at `%LOCALAPPDATA%\Programs\Budgeter\Budgeter.exe`
 - a **Budgeter** shortcut on the Desktop and in the Start Menu (app icon included)
-- the `budgeter` command in `%USERPROFILE%\.cargo\bin` (already on your PATH; the script warns if it is not)
+- the `budgeter` command in `%USERPROFILE%\.cargo\bin` (rustup adds this folder to your PATH by default; the script warns if it is missing)
 
 Then double-click the Desktop icon, search “Budgeter” in the Start Menu, or press Win+R and type `budgeter`. Re-run `install.ps1` after code changes to refresh the installed copy and command. Your budget data stays in `%APPDATA%\Budgeter\data\budget.json`.
+
+To remove the app later, delete the two `Budgeter.exe` copies (under `%LOCALAPPDATA%\Programs\Budgeter` and `%USERPROFILE%\.cargo\bin\budgeter.exe`) and the two shortcuts. Your budget data is separate and stays where it is.
 
 ### Download
 
