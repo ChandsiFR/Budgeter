@@ -48,6 +48,7 @@ function Get-ShortcutInfo([string]$LinkPath) {
             WorkingDirectory = $shortcut.WorkingDirectory
             IconLocation     = $shortcut.IconLocation
             Description      = $shortcut.Description
+            WindowStyle      = $shortcut.WindowStyle
         }
     } finally {
         if ($shortcut) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shortcut) }
@@ -84,14 +85,18 @@ if (-not (Test-Path -LiteralPath $installer)) {
 }
 
 $built = Join-Path $repo 'target\release\budgeter.exe'
+$builtServer = Join-Path $repo 'target\release\budgeter-server.exe'
 $dist = Join-Path $repo 'dist\Budgeter.exe'
 $installDir = Join-Path $env:LOCALAPPDATA 'Programs\Budgeter'
 $installExe = Join-Path $installDir 'Budgeter.exe'
+$serverExe = Join-Path $installDir 'budgeter-server.exe'
 $commandExe = Join-Path $env:USERPROFILE '.cargo\bin\budgeter.exe'
 $desktop = [Environment]::GetFolderPath('Desktop')
 $programs = [Environment]::GetFolderPath('Programs')
+$startup = [Environment]::GetFolderPath('Startup')
 $desktopLink = Join-Path $desktop 'Budgeter.lnk'
 $startLink = Join-Path $programs 'Budgeter.lnk'
+$startupLink = Join-Path $startup 'Budgeter Server.lnk'
 
 $cargoToml = Get-Content -LiteralPath (Join-Path $repo 'Cargo.toml') -Raw
 if ($cargoToml -notmatch '(?m)^version\s*=\s*"([^"]+)"') {
@@ -101,7 +106,7 @@ $version = $Matches[1]
 
 function Get-ArtifactSnapshot {
     $snapshot = [ordered]@{}
-    foreach ($path in @($built, $dist, $installExe, $commandExe, $desktopLink, $startLink)) {
+    foreach ($path in @($built, $builtServer, $dist, $installExe, $serverExe, $commandExe, $desktopLink, $startLink, $startupLink)) {
         if (Test-Path -LiteralPath $path) {
             $snapshot[$path] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
         } else {
@@ -132,13 +137,31 @@ function Assert-BothShortcuts {
     }
 }
 
+function Assert-StartupShortcut {
+    Assert-True (Test-Path -LiteralPath $startupLink) "startup shortcut exists: $startupLink"
+    $sc = Get-ShortcutInfo $startupLink
+    Assert-True ($sc.TargetPath -ieq $serverExe) 'startup shortcut targets the companion server'
+    Assert-True ($sc.WorkingDirectory -ieq $installDir) 'startup shortcut working dir'
+    Assert-True ($sc.Description -eq 'Budgeter phone companion server') 'startup shortcut description'
+    Assert-True ($sc.WindowStyle -eq 7) 'startup shortcut is minimized'
+}
+
+function Assert-ServerHealthy {
+    $health = Invoke-WebRequest -Uri 'http://127.0.0.1:3917/healthz' -UseBasicParsing -TimeoutSec 5
+    Assert-True ($health.StatusCode -eq 200 -and $health.Content.Trim() -eq 'ok') 'companion healthz answers ok'
+    $page = Invoke-WebRequest -Uri 'http://127.0.0.1:3917/budgeter/' -UseBasicParsing -TimeoutSec 5
+    Assert-True ($page.StatusCode -eq 200 -and $page.Content -match 'Budgeter') 'phone page answers (read-only GET)'
+    $servers = @(Get-Process -Name 'budgeter-server' -ErrorAction SilentlyContinue)
+    Assert-True ($servers.Count -ge 1) 'budgeter-server process is running'
+}
+
 # 1. First install, invoked from %TEMP% instead of the repo folder.
 $first = Invoke-Installer
 if ($first.Code -ne 0) { Write-Host $first.Output; throw "FAIL: install.ps1 exited $($first.Code)" }
 Assert-True ($first.Code -eq 0) 'first install exits 0'
 Assert-True ($first.Output -match [regex]::Escape("Budgeter $version is installed")) "summary prints the version ($version)"
 
-foreach ($path in @($built, $dist, $installExe, $commandExe)) {
+foreach ($path in @($built, $dist, $installExe, $commandExe, $builtServer, $serverExe)) {
     Assert-True (Test-Path -LiteralPath $path) "exists: $path"
 }
 $hashes = @($built, $dist, $installExe, $commandExe) |
@@ -147,9 +170,23 @@ $hashes = @($built, $dist, $installExe, $commandExe) |
 Assert-True ($hashes.Count -eq 1) 'built, dist, installed and command exe are byte-identical'
 
 Assert-BothShortcuts
-Assert-True ((Get-ChildItem -LiteralPath $installDir -Filter '*.exe').Count -eq 1) 'install folder holds only Budgeter.exe'
+Assert-StartupShortcut
+$exeNames = @(Get-ChildItem -LiteralPath $installDir -Filter '*.exe' | ForEach-Object { $_.Name } | Sort-Object)
+Assert-True (($exeNames -join ',') -eq 'Budgeter.exe,budgeter-server.exe') 'install folder holds Budgeter.exe and budgeter-server.exe'
 $cmd = Get-Command budgeter -ErrorAction SilentlyContinue
 Assert-True ($null -ne $cmd -and $cmd.Source -ieq $commandExe) "budgeter resolves on PATH to $commandExe"
+Assert-ServerHealthy
+
+# Optional: when Tailscale is available, the installer publishes /budgeter only.
+if (Get-Command tailscale -ErrorAction SilentlyContinue) {
+    $statusOutput = & tailscale serve status 2>&1 | Out-String
+    if ($LASTEXITCODE -eq 0) {
+        Assert-True ($statusOutput -match '/budgeter') 'tailscale serve has a /budgeter handler'
+        Assert-True ($statusOutput -match '127\.0\.0\.1:3917') 'tailscale /budgeter targets the companion port'
+    } else {
+        Write-Host 'skip - tailscale serve status unavailable'
+    }
+}
 
 # 2. Start the app via `budgeter` from a temp working directory with temp data.
 $tmp = Join-Path $env:TEMP ('budgeter-install-check-' + [guid]::NewGuid().ToString('N'))
@@ -176,6 +213,8 @@ try {
         Sort-Object -Unique
     Assert-True ($hashes2.Count -eq 1) 'second install keeps all copies identical'
     Assert-BothShortcuts
+    Assert-StartupShortcut
+    Assert-ServerHealthy
 
     # 4. Caller redirects stderr with ErrorActionPreference=Stop: install must stay safe.
     $wrapper = Join-Path $tmp 'stderr-check.ps1'

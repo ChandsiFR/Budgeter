@@ -32,14 +32,39 @@ It builds the latest release and installs it for your user only — no admin rig
 - the app at `%LOCALAPPDATA%\Programs\Budgeter\Budgeter.exe`
 - a **Budgeter** shortcut on the Desktop and in the Start Menu (app icon included)
 - the `budgeter` command in `%USERPROFILE%\.cargo\bin` (rustup adds this folder to your PATH by default; the script warns if it is missing)
+- the phone companion server at `%LOCALAPPDATA%\Programs\Budgeter\budgeter-server.exe`, started from a Startup shortcut and published on your tailnet at `/budgeter` (see [Phone companion](#phone-companion-tailscale))
 
-Then double-click the Desktop icon, search “Budgeter” in the Start Menu, or press Win+R and type `budgeter`. Re-run `install.ps1` after code changes to refresh the installed copy and command. Your budget data stays in `%APPDATA%\Budgeter\data\budget.json`.
+Then double-click the Desktop icon, search “Budgeter” in the Start Menu, or press Win+R and type `budgeter`. Re-run `install.ps1` after code changes to refresh the installed copies, command, shortcuts and server. Your budget data stays in `%APPDATA%\Budgeter\data\budget.json`.
 
-To remove the app later, delete the two `Budgeter.exe` copies (under `%LOCALAPPDATA%\Programs\Budgeter` and `%USERPROFILE%\.cargo\bin\budgeter.exe`) and the two shortcuts. Your budget data is separate and stays where it is.
+To remove the app later, close Budgeter, delete the `Budgeter.exe` and `budgeter-server.exe` copies under `%LOCALAPPDATA%\Programs\Budgeter`, the `%USERPROFILE%\.cargo\bin\budgeter.exe` command, the two Budgeter shortcuts and the `Budgeter Server` shortcut in your Startup folder. To stop publishing the phone page, remove the `/budgeter` handler from Tailscale Serve (`tailscale serve status` shows it). Your budget data is separate and stays where it is.
 
 ### Download
 
 Grab the standalone `Budgeter.exe` from the [latest release](https://github.com/ChandsiFR/Budgeter/releases/latest). It is unsigned, so Windows SmartScreen may ask first: choose **More info -> Run anyway**.
+
+### Phone companion (Tailscale)
+
+Budgeter can appear on your phone while your PC is on and connected to Tailscale. The phone page is only a window onto your PC: it reads and writes the same `%APPDATA%\Budgeter\data\budget.json` as the desktop app, so there is no second copy of your budget.
+
+**One-time setup:** run `.\install.ps1` (it needs Rust, Tailscale on the PC, and the Tailscale app installed and connected on your phone). The installer adds the server, starts it from a Startup shortcut, and publishes it privately on your tailnet at:
+
+```
+https://<your-pc>.<your-tailnet>.ts.net/budgeter/
+```
+
+The installer prints that address; `tailscale serve status` also shows it. Only devices on your own tailnet can open it — nothing is exposed to the public internet. Open it on your phone with Tailscale connected, and use your browser's **Add to Home Screen** to get an app icon.
+
+**What you can do on the phone:**
+- see this month at a glance (free to spend, caption, split bar, guide pills, totals);
+- **Can I pay this?** check a price, then record the purchase; remove a recorded purchase;
+- mark bills paid or unpaid, add, edit and delete bills;
+- edit income labels and amounts, add or remove income lines.
+
+Settings, browsing past months and **Start next month** stay on the desktop for now.
+
+**How the data stays in sync:** the phone page never stores your budget. Every phone action loads the latest `budget.json`, saves atomically and the desktop app reloads the file within about a second. Desktop saves hold a lock and three-way merge unrelated phone edits first, so a phone purchase made while a desktop dialog is open is kept. Only editing the exact same row at the exact same moment on both sides falls back to the desktop value (last writer wins).
+
+**Troubleshooting:** the server listens only on `127.0.0.1:3917`; `http://127.0.0.1:3917/budgeter/` works locally on the PC, and `http://127.0.0.1:3917/healthz` answers `ok`. Server start-up and error notes go to `%LOCALAPPDATA%\Budgeter\server.log`. If the phone page does not load, check that the PC is awake, Tailscale is connected on both devices, and `tailscale serve status` lists `/budgeter -> http://127.0.0.1:3917`.
 
 ## Your data
 
@@ -99,13 +124,14 @@ cargo build --release                    # target\release\budgeter.exe
 powershell -ExecutionPolicy Bypass -File tests\install_smoke.ps1   # runs install.ps1 end to end (installs, checks shortcuts/command, uses temp data)
 ```
 
-Tests cover money/percent/date parsing and formatting, model validation and invariants, language and theme defaults/backward compatibility, translation completeness and placeholder safety across all 12 languages, light/dark/auto resolution and runtime theme switching, budget maths and rounding, month rollover (automatic and the manual early start next month, including its guards and carry-over) and due-date clamping, atomic storage with backup/refusal/recovery cases, split-bar widths, bill-due parsing, the check-card verdict/copy rules, and headless egui flows (add bill via keyboard, due-day error handling, paid toggle, edit/Esc, delete confirmation defaulting to Cancel, recording purchases from Yes and No, closed-month read-only navigation).
+Tests cover money/percent/date parsing and formatting, model validation and invariants, language and theme defaults/backward compatibility, translation completeness and placeholder safety across all 12 languages, light/dark/auto resolution and runtime theme switching, budget maths and rounding, month rollover (automatic and the manual early start next month, including its guards and carry-over) and due-date clamping, atomic storage with backup/refusal/recovery cases (including unique temp files, the cross-process lock and stamps), three-way merge of concurrent desktop/phone edits, split-bar widths, bill-due parsing, the check-card verdict/copy rules, the phone companion routes/actions/escaping/CSRF guard and HTTP loop, desktop live-reload and merge-before-save, and headless egui flows (add bill via keyboard, due-day error handling, paid toggle, edit/Esc, delete confirmation defaulting to Cancel, recording purchases from Yes and No, closed-month read-only navigation).
 
 ### Dev tools
 
 - `cargo run --example gallery` — the visual style guide (palette, fonts, widgets, modals).
 - `cargo run --example seed_demo -- <output-path>` — writes the standard demo month to a temp file. Add `--with-history` for a closed previous month plus the current month.
 - `BUDGETER_DATA=<path>` overrides where the app reads/writes for development and QA. Use a temp path (for example under `%LOCALAPPDATA%\Temp\opencode\...`); never point QA at the real `%APPDATA%\Budgeter\data\budget.json`.
+- `cargo run --bin budgeter-server -- --port 39170` — run the phone companion server against `BUDGETER_DATA` (and `BUDGETER_PORT`, `BUDGETER_SERVER_LOG` if set) on a test port; open `http://127.0.0.1:39170/budgeter/`.
 
 Example:
 
@@ -117,10 +143,11 @@ cargo run --release
 
 ### Project layout
 
-- `src/model.rs`, `budget.rs`, `lifecycle.rs`, `format.rs`, `storage.rs` — pure domain, formatting and persistence (no UI).
+- `src/model.rs`, `budget.rs`, `lifecycle.rs`, `format.rs`, `storage.rs`, `sync.rs` — pure domain, formatting, persistence and three-way merge (no UI).
 - `src/theme.rs`, `icons.rs`, `widgets.rs` — light/dark palettes, theme resolution, custom look and hand-built controls.
 - `src/i18n.rs`, `src/i18n_data.rs` — languages, translation lookup/templates and the 12-language budget-label suggestions.
 - `src/app.rs`, `src/views/*` — shell, dashboard, settings, bill dialogs and purchase check.
+- `src/web/*`, `src/bin/budgeter_server.rs` — phone companion handler, HTML/CSS/JS, tiny_http server loop and binary (`budgeter-server`).
 - `assets/icon.ico`, `assets/icon.png`, `build.rs` — the app icon: multi-size `.ico` embedded in the Windows executable (plus version metadata) and the 256×256 `.png` used for the window and taskbar icon.
 - `examples/` — style gallery and demo seeder.
 - `install.ps1`, `tests/install_smoke.ps1` — one-command local install (Desktop/Start Menu shortcuts and the `budgeter` command) and its PowerShell smoke check.
