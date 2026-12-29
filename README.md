@@ -17,6 +17,28 @@ dist\Budgeter.exe
 
 `dist\Budgeter.exe` is a copy of `target\release\budgeter.exe`; either works. The app opens on the current calendar month. The release build shows no console window.
 
+### Install on this PC (easiest day-to-day)
+
+From the repository folder:
+
+```powershell
+.\install.ps1
+```
+
+(If PowerShell blocks scripts: `powershell -ExecutionPolicy Bypass -File .\install.ps1`.)
+
+It builds the latest release and installs it for your user only — no admin rights and no PATH changes:
+
+- the app at `%LOCALAPPDATA%\Programs\Budgeter\Budgeter.exe`
+- a **Budgeter** shortcut on the Desktop and in the Start Menu (app icon included)
+- the `budgeter` command in `%USERPROFILE%\.cargo\bin` (already on your PATH; the script warns if it is not)
+
+Then double-click the Desktop icon, search “Budgeter” in the Start Menu, or press Win+R and type `budgeter`. Re-run `install.ps1` after code changes to refresh the installed copy and command. Your budget data stays in `%APPDATA%\Budgeter\data\budget.json`.
+
+### Download
+
+Grab the standalone `Budgeter.exe` from the [latest release](https://github.com/ChandsiFR/Budgeter/releases/latest). It is unsigned, so Windows SmartScreen may ask first: choose **More info -> Run anyway**.
+
 ## Your data
 
 - Saved automatically after every change to `%APPDATA%\Budgeter\data\budget.json` (for example `C:\Users\<you>\AppData\Roaming\Budgeter\data\budget.json`).
@@ -72,6 +94,7 @@ cargo run --release                      # release run
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 cargo build --release                    # target\release\budgeter.exe
+powershell -ExecutionPolicy Bypass -File tests\install_smoke.ps1   # runs install.ps1 end to end (installs, checks shortcuts/command, uses temp data)
 ```
 
 Tests cover money/percent/date parsing and formatting, model validation and invariants, language and theme defaults/backward compatibility, translation completeness and placeholder safety across all 12 languages, light/dark/auto resolution and runtime theme switching, budget maths and rounding, month rollover (automatic and the manual early start next month, including its guards and carry-over) and due-date clamping, atomic storage with backup/refusal/recovery cases, split-bar widths, bill-due parsing, the check-card verdict/copy rules, and headless egui flows (add bill via keyboard, due-day error handling, paid toggle, edit/Esc, delete confirmation defaulting to Cancel, recording purchases from Yes and No, closed-month read-only navigation).
@@ -98,6 +121,7 @@ cargo run --release
 - `src/app.rs`, `src/views/*` — shell, dashboard, settings, bill dialogs and purchase check.
 - `assets/icon.ico`, `assets/icon.png`, `build.rs` — the app icon: multi-size `.ico` embedded in the Windows executable (plus version metadata) and the 256×256 `.png` used for the window and taskbar icon.
 - `examples/` — style gallery and demo seeder.
+- `install.ps1`, `tests/install_smoke.ps1` — one-command local install (Desktop/Start Menu shortcuts and the `budgeter` command) and its PowerShell smoke check.
 - `tests/ui_flow.rs` — headless egui UI-flow smoke tests.
 - `docs/superpowers/specs/` and `docs/superpowers/plans/` — approved design and implementation plan.
 
