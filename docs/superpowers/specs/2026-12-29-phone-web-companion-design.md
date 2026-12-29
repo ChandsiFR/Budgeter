@@ -88,6 +88,9 @@ backup notices. The phone never edits settings; it follows them.
     `BudgetData`; maps `ModelError`/`MoneyError` to existing i18n error keys.
   - `render.rs` — HTML pages + CSS (`src/web/style.css`, `include_str!`),
     manifest and icon responses; `escape_html` for every dynamic value.
+- New library module `src/sync.rs`: pure three-way merge
+  `pub fn merge(base: &BudgetData, disk: &BudgetData, local: &BudgetData) -> BudgetData`
+  used by the desktop before saving over a file that changed externally.
 - Dependencies: `tiny_http` (sync, small) and `serde_urlencoded` for form
   bodies. No async runtime, no template engine, no JS framework. A tiny inline
   script only handles `data-confirm` forms.
@@ -100,9 +103,10 @@ backup notices. The phone never edits settings; it follows them.
   overrides it for tests/dev, as elsewhere.
 - Startup/error log: `%LOCALAPPDATA%\Budgeter\server.log` (append; override
   with `BUDGETER_SERVER_LOG`); no logging of budget contents.
-- URL base path `/budgeter`. Server routes accept both `/budgeter/...` and
-  unprefixed `/...` (strip an optional prefix); HTML links and redirects
-  always use `/budgeter/...`; bare `/` redirects to `/budgeter/`.
+- URL base path `/budgeter`. Tailscale Serve strips the prefix before
+  forwarding, so server routes accept both `/budgeter/...` and unprefixed
+  `/...` (strip an optional prefix); `/` and `/budgeter/` serve the dashboard.
+  HTML links and redirects always use `/budgeter/...`.
 - `GET /healthz` (and `/budgeter/healthz`) returns `ok` with 200 and touches
   no data.
 
@@ -120,11 +124,92 @@ Every HTTP request is self-contained; nothing is cached between requests.
    keys only, mapped to the current language) plus an anchor.
 4. If dirty, `storage::save(path, &data)` (atomic + backup); save failure
    returns a 500 technical error page.
-5. Requests are handled sequentially (single accept loop), so two phone
-   actions never interleave.
+5. Every request that reads-modifies-saves takes the storage's cross-process
+   exclusive lock (`storage::lock_exclusive`) around the load/apply/save
+   sequence. Requests are also handled sequentially (single accept loop).
 
 Purchases and paid dates use the local calendar date (`Local::now()`), passed
 in as `today` by handlers so tests can pin it.
+
+### Cross-process write safety (`storage.rs`)
+
+- Atomic writes use unique per-write temp names (PID + process-wide counter)
+  for both the primary (`budget.json.*.tmp`) and the backup temp, so two
+  processes saving at once can never truncate or rename each other's temp
+  file. Cleanup on failure removes that write's own temp files only; loading a
+  valid primary still removes a legacy `budget.json.tmp`.
+- `pub struct FileLock { .. }` and `pub fn lock_exclusive(path: &Path) ->
+  Result<FileLock, StorageError>` take an OS-level exclusive lock on
+  `budget.json.lock` using `std::fs::File::lock()` (released automatically on
+  drop / process exit; the empty lock file stays). Both the server's
+  read-modify-save and the desktop's save path hold it. The lock is
+  re-entrant-free and blocking; critical sections are a single tiny
+  file read/write.
+- `pub struct FileStamp { pub len: u64, pub modified: SystemTime }` (Copy,
+  Eq), `pub fn file_stamp(path: &Path) -> Option<FileStamp>`, and
+  `pub fn read_primary(path: &Path) -> Option<BudgetData>` (parses and
+  validates the primary only; never recovers or writes).
+
+### Desktop sync (file watching + three-way merge)
+
+- `BudgetUi` gains `known_file_stamp: Option<FileStamp>`,
+  `last_disk_check: Instant`, and `last_synced: BudgetData` (the last data
+  known to be on disk: set after startup load, after every reload, and after
+  every successful save; for a brand-new unsaved file it starts as the
+  loaded/empty data and is refreshed after the first save).
+- **Live reload.** In the Budget screen every frame:
+  `ctx.request_repaint_after(500ms)` so polling continues without input. At
+  most every 500 ms, read `file_stamp(path)`. If it differs from
+  `known_file_stamp` and reload is safe — `!needs_save`, no `save_error`, no
+  open dialogs (`settings_dialog`, `bill_dialog`, `delete_bill`,
+  `start_next_open`), and no focused text field
+  (`ctx.memory(|m| m.focused().is_none())`) — then:
+  - read `read_primary(path)`; if valid, replace `state.data` and
+    `last_synced`, remember the selected month key and whether the previous
+    selection was the open month, then select the new open month if it was
+    (so a phone-triggered rollover lands on the new month) or the same key if
+    still present otherwise; update `known_file_stamp`.
+  - Invalid/missing primary leaves the desktop data untouched and retries on a
+    later tick.
+- **Safe save (no lost phone edits).** Desktop saves hold the exclusive lock,
+  read the disk stamp, and if it differs from `known_file_stamp` try
+  `read_primary`. When a valid disk copy exists and differs from
+  `last_synced`, compute `sync::merge(&last_synced, &disk, &state.data)`,
+  replace `state.data` with the merged result, and save it; then update
+  `last_synced` and `known_file_stamp`. With no external change the save is
+  the plain `storage::save`. If the disk primary is invalid, save the local
+  data as before (never read/recover from backup here).
+- **Merge rules** (`sync::merge`, pure):
+  - Months keyed by `key`, ordered by key (union of base, disk, local; a month
+    present on only one side is taken as-is; a brand-new month created on
+    both sides keeps the local copy).
+  - Settings and the version are taken from local (the phone cannot change
+    them).
+  - Within an existing month, the scalar fields (`savings_rate_pct`,
+    `bills_target_pct`, `savings_target_pct`) take the side that changed from
+    base (local if both changed).
+  - Row lists (`income`, `bills`, `purchases`) are merged by row `id` in
+    ascending id order: if only the local side changed a row (including
+    adding or deleting it relative to base), take local; if only disk changed
+    it, take disk; if both changed the same row differently, local wins;
+    identical changes collapse to one row. Rows added on both sides with
+    different ids are both kept.
+  - `next_id` becomes `max(local.next_id, disk.next_id, max row id + 1)`; the
+    result is validated (debug assertion/`expect` on merge invariants; caller
+    falls back to plain save if merge validation fails).
+- A same-instant race remains last-writer-wins **only for the same row/value
+  edited on both sides**; unrelated edits on the other side are preserved.
+
+### Request origin guard (CSRF)
+
+- `POST` handlers require same-origin browser requests: if an `Origin` header
+  is present, its authority (host[:port]) must match the request's `Host`
+  header (case-insensitive); if `Sec-Fetch-Site` is present it must be
+  `same-origin` or `none`. Requests with neither header (curl, tests, older
+  clients) are allowed. Mismatches return 403 and change nothing. This stops
+  a random web page in the PC's browser from posting to `127.0.0.1:3917`
+  while keeping the Tailscale-served page (`Host`/`Origin` =
+  `<pc>.<tailnet>.ts.net`) and local page working.
 
 ### Routes and actions
 
@@ -196,34 +281,6 @@ generic error or ignores for delete/remove.
 - Errors from the query string are only rendered if the key is in a small
   whitelist of known `err.*`/`bill.*` keys.
 
-### Desktop sync (file watching)
-
-- `storage.rs` additions: `pub struct FileStamp { len: u64, modified:
-  SystemTime }` (Copy/Eq), `pub fn file_stamp(path: &Path) -> Option<FileStamp>`
-  and `pub fn read_primary(path: &Path) -> Option<BudgetData>` (parses and
-  validates the primary file only; never recovers/writes).
-- `BudgetUi` gains `known_file_stamp: Option<FileStamp>` and
-  `last_disk_check: Instant`. Stamp is recorded after startup load and after
-  every successful desktop save (`Known` is `None` only for a brand-new
-  unsaved file).
-- In the Budget screen every frame: `ctx.request_repaint_after(500ms)` so
-  polling continues without input; at most every 500 ms, read
-  `file_stamp(path)`. If it differs from `known_file_stamp` and a reload is
-  safe — `!needs_save`, no `save_error`, no open dialogs (`settings_dialog`,
-  `bill_dialog`, `delete_bill`, `start_next_open`), and no focused text field
-  (`ctx.memory(|m| m.focused().is_none())`) — then:
-  - read `read_primary(path)`; if valid, replace `state.data`, remember the
-    selected month key and whether the previous selection was the open month,
-    then select the new open month if it was (so a phone-triggered rollover
-    lands on the new month) or the same key if still present otherwise;
-  - update `known_file_stamp` (also after desktop saves).
-  - Invalid/missing primary leaves the desktop data untouched and retries on a
-    later tick.
-- Race note: desktop saves are immediate (same frame as the edit) and the
-  server saves atomically per action; a simultaneous edit by both sides is
-  last-writer-wins. This is accepted for one user; the reload deferral while
-  typing/dialog open avoids the realistic collisions.
-
 ### Installer, startup and Tailscale Serve
 
 `install.ps1` gains a companion-server section (still no admin, no registry,
@@ -267,8 +324,12 @@ no PATH edits):
 ## Tests
 
 - `web` unit tests (route handler against temp data files, pinned `today`):
-  - `GET /healthz` and prefix handling (`/budgeter/...`, bare `/` redirect);
-    static CSS/icon/manifest responses.
+  - `GET /healthz` and prefix handling (`/budgeter/...` and unprefixed `/...`,
+    `/` serves the dashboard because Tailscale strips the prefix); static
+    CSS/icon/manifest responses.
+  - Origin guard: POST with a foreign `Origin` or cross-site `Sec-Fetch-Site`
+    returns 403 and changes nothing; same-origin `Origin` and header-less
+    requests (curl/tests) succeed.
   - Dashboard renders free-to-spend, totals, split/guide copy in English and
     French; RTL `dir` for Arabic; HTML escaping of a bill/income/purchase
     label containing `<script>` and quotes.
@@ -287,12 +348,19 @@ no PATH edits):
     response over a raw TCP socket.
 - `storage` tests: `file_stamp` changes after save; `read_primary` returns
   data for a valid file and `None` for missing/corrupt/newer files without
-  writing.
+  writing; concurrent saves from two threads leave a valid primary equal to
+  one complete write (unique temp names); `lock_exclusive` serializes two
+  threads doing read-increment-save through a shared counter file.
+- `sync` tests: unrelated edits on disk and local both survive; same-row
+  conflict prefers local; deletions vs unchanged/edited rows; added rows on
+  both sides; settings/scalars; month rollover created on disk while local
+  had none; merged result validates.
 - Headless UI tests (`tests/ui_flow.rs`): external save is picked up after a
   forced check tick (data changes, open-month selection follows a server
   rollover, closed-month selection preserved), reload is deferred while a
-  dialog is open or a field is focused, and an invalid external file is
-  ignored.
+  dialog is open or a field is focused, an invalid external file is ignored,
+  and a local save over an externally changed file merges disk changes (a
+  phone purchase survives a desktop edit made while a dialog was open).
 - `i18n` completeness/placeholder tests cover the three new keys.
 - `install_smoke.ps1` additions: server exe installed, Startup shortcut
   created/targeted, `GET /healthz` returns 200, `GET /budgeter/` returns 200
@@ -320,5 +388,15 @@ no PATH edits):
   offers "Record purchase" after a check, matching the desktop.
 - The phone edits the open month only; history/settings/early start remain
   desktop features for now.
-- Simultaneous desktop+phone edits of the same value are last-writer-wins;
-  the desktop defers reload while typing or in a dialog.
+- The desktop merges unrelated phone edits into its next save (three-way
+  merge against the last synced copy) instead of overwriting them; only the
+  exact same row changed differently on both sides is last-writer-wins
+  (desktop wins).
+- Atomic saves use unique temp file names, and a cross-process OS file lock
+  (`budget.json.lock`) serializes server requests and desktop saves.
+- POSTs reject cross-origin browser requests (Origin / Sec-Fetch-Site check)
+  so a random web page on the PC cannot drive the loopback server, while
+  curl/tests without those headers still work.
+- Tailscale strips the `/budgeter` prefix before forwarding, so the server
+  treats `/` and `/budgeter/` as the same routes; generated links use
+  `/budgeter/...`.
